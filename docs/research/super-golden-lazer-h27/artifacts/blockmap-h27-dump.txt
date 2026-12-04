@@ -1,0 +1,13 @@
+/tmp/hw/extract/dump202611220641.abs
+  size=4194304 bytes  sha256=fea5556ed0c181418485a5d8d06fbe7b55522027df74a630530941cb931425d5
+  whole-image entropy=7.22 bits/byte (8.00 = no exploitable structure)
+
+      offset      extent     H  name               version          date         sha256[:16]
+  0x00000000    0x0x3800  4.63  bootloader         1.0.0            2016-07-22   fc6fc07c004dc044
+  0x0001fe00    0x0x1200  1.63  HDCPKey            00000001         2015-09-24   305c76f0334cf44c
+  0x00021000  0x0x2bf000  7.95  commondata         030101FE.2608    2016-11-25   d2501df2d215c24a
+  0x002e0000   0x0x2ff80  3.37  defaultdb          1.0.0            2017-12-28   487308acd06e7aa5
+  0x0030ff80   0x0x10080  0.02  Sys Data           03010121.4980    2017-12-14   a9dde48ad513e993
+  0x00320000    0x0xff80  7.93  DefTurnRoundKey    1.0.0            2016-07-22   d88c13fb9c4402e4
+  0x0032ff80   0x0x20000  5.59  TurnRoundKey       1.0.0            2016-07-22   40569cae22cb2a61
+  0x0034ff80   0x0xb0080  3.78  userdb             1.0.0            2017-12-26   89b58668499a5ea6
