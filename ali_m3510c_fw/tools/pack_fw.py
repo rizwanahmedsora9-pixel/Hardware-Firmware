@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Pack a linked firmware image into a 4 MiB SPI NOR dump.
+
+Layout this script enforces (the same map the firmware uses):
+
+    0x000000  bootloader      128 KiB   NEVER written by this tool
+    0x020000  maincode        3.5 MiB
+    0x3A0000  logo             128 KiB
+    0x3C0000  defaultdb        128 KiB
+    0x3E0000  userdb A          64 KiB
+    0x3F0000  userdb B          64 KiB
+
+Two modes:
+  * default  — build/full_4mb_flash.bin, the whole chip image
+  * --ota    — FIRMWARE.BIN, header + payload only, the file the USB upgrade path
+               consumes (36-byte header, see app/usb_ota_upgrade.h)
+
+Safety rules, all deliberate:
+  * the bootloader region is never touched: if it comes from --base it is kept
+    byte for byte, otherwise it stays erased (0xFF) and the tool says so;
+  * an image that does not fit its partition is an error, not a truncation;
+  * the user-database banks are left alone (erased) so a reflash does not
+    destroy the customer's channel list when the bootloader preserves them.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+FLASH_SIZE = 4 * 1024 * 1024
+SECTOR = 4096
+
+PART_BOOTLOADER = 0x000000
+PART_MAINCODE = 0x020000
+PART_LOGO = 0x3A0000
+PART_DEFAULTDB = 0x3C0000
+PART_USERDB_A = 0x3E0000
+PART_USERDB_B = 0x3F0000
+
+PART_SIZES = {
+    "maincode": (PART_MAINCODE, PART_LOGO - PART_MAINCODE),
+    "logo": (PART_LOGO, PART_DEFAULTDB - PART_LOGO),
+    "defaultdb": (PART_DEFAULTDB, PART_USERDB_A - PART_DEFAULTDB),
+}
+
+OTA_MAGIC = b"ALIFW01\x00"
+OTA_HDR_LEN = 36
+
+
+class PackError(Exception):
+    pass
+
+
+def read_file(path: Path, what: str) -> bytes:
+    if not path.exists():
+        raise PackError(f"{what} not found: {path}")
+    return path.read_bytes()
+
+
+def build_image(maincode: bytes, logo: bytes | None, defaultdb: bytes | None,
+                base: bytes | None) -> bytearray:
+    if len(maincode) == 0:
+        raise PackError("maincode image is empty")
+    off, size = PART_SIZES["maincode"]
+    if len(maincode) > size:
+        raise PackError(
+            f"maincode is {len(maincode)} bytes, partition holds {size} "
+            f"({len(maincode) - size} over) — split the build, do not truncate"
+        )
+
+    if base is not None:
+        if len(base) != FLASH_SIZE:
+            raise PackError(f"--base must be exactly {FLASH_SIZE} bytes, got {len(base)}")
+        image = bytearray(base)
+    else:
+        image = bytearray(b"\xFF" * FLASH_SIZE)
+
+    image[off:off + len(maincode)] = maincode
+
+    if logo is not None:
+        loff, lsize = PART_SIZES["logo"]
+        if len(logo) > lsize:
+            raise PackError(f"logo is {len(logo)} bytes, partition holds {lsize}")
+        image[loff:loff + len(logo)] = logo
+
+    if defaultdb is not None:
+        doff, dsize = PART_SIZES["defaultdb"]
+        if len(defaultdb) > dsize:
+            raise PackError(f"defaultdb is {len(defaultdb)} bytes, partition holds {dsize}")
+        image[doff:doff + len(defaultdb)] = defaultdb
+
+    return image
+
+
+def show_layout(image: bytes) -> str:
+    lines = []
+    regions = [
+        ("bootloader", PART_BOOTLOADER, PART_MAINCODE),
+        ("maincode", PART_MAINCODE, PART_LOGO),
+        ("logo", PART_LOGO, PART_DEFAULTDB),
+        ("defaultdb", PART_DEFAULTDB, PART_USERDB_A),
+        ("userdb A", PART_USERDB_A, PART_USERDB_B),
+        ("userdb B", PART_USERDB_B, FLASH_SIZE),
+    ]
+    for name, start, end in regions:
+        chunk = image[start:end]
+        used = len(chunk) - sum(1 for b in chunk if b == 0xFF)
+        state = "erased" if used == 0 else f"{used} bytes in use"
+        lines.append(f"  0x{start:06X}-0x{end - 1:06X}  {name:<11} {state}")
+    return "\n".join(lines)
+
+
+def ota_file(payload: bytes, version: int, build_date: int) -> bytes:
+    """Header layout must match `ota_header_t` in app/usb_ota_upgrade.h:
+
+        char magic[8]; u32 version; u32 payload_len; u32 payload_crc;
+        u32 build_date; u32 header_crc; u8 reserved[8];
+
+    header_crc covers the 24 bytes before it, which is what the firmware
+    recomputes with crc32_ieee(&h, offsetof(header_crc), 0).
+    """
+    crc = zlib.crc32(payload) & 0xFFFFFFFF
+    head = struct.pack("<8sIIII", OTA_MAGIC, version, len(payload), crc, build_date)
+    assert len(head) == 24
+    head_crc = zlib.crc32(head) & 0xFFFFFFFF
+    head += struct.pack("<I", head_crc) + b"\x00" * 8
+    assert len(head) == OTA_HDR_LEN, len(head)
+    return head + payload
+
+
+def selftest() -> int:
+    """Build an image from synthetic parts and check every invariant we rely on."""
+    fails = 0
+
+    def check(cond: bool, what: str) -> None:
+        nonlocal fails
+        if not cond:
+            print(f"  FAIL {what}")
+            fails += 1
+
+    payload = bytes(range(256)) * 64                     # 16 KiB, deterministic
+    img = build_image(payload, payload[:4096], payload[:8192], None)
+    check(len(img) == FLASH_SIZE, "image size")
+    check(img[PART_MAINCODE:PART_MAINCODE + len(payload)] == payload, "maincode placed")
+    check(img[:PART_MAINCODE] == b"\xFF" * PART_MAINCODE, "bootloader untouched")
+    check(img[PART_LOGO:PART_LOGO + 4096] == payload[:4096], "logo placed")
+    check(img[PART_USERDB_A:] == b"\xFF" * (FLASH_SIZE - PART_USERDB_A), "userdb erased")
+
+    # A --base image must keep its bootloader byte for byte.
+    base = bytearray(b"\xFF" * FLASH_SIZE)
+    base[:0x100] = b"BOOT" * 64
+    img2 = build_image(payload, None, None, bytes(base))
+    check(img2[:0x100] == b"BOOT" * 64, "base bootloader preserved")
+
+    # Oversize must raise, never truncate.
+    try:
+        build_image(b"\x00" * (PART_SIZES["maincode"][1] + 1), None, None, None)
+        check(False, "oversize maincode rejected")
+    except PackError:
+        pass
+
+    # OTA container: header length, magic, CRC round-trip.
+    ota = ota_file(payload, 7, 20261204)
+    check(len(ota) == OTA_HDR_LEN + len(payload), "ota length")
+    magic, ver, plen, pcrc, bdate, hcrc = struct.unpack("<8sIIIII", ota[:28])
+    check(magic == OTA_MAGIC, "ota magic")
+    check(ver == 7 and plen == len(payload) and bdate == 20261204, "ota fields")
+    check(pcrc == zlib.crc32(payload) & 0xFFFFFFFF, "ota payload crc")
+    check(hcrc == zlib.crc32(ota[:24]) & 0xFFFFFFFF, "ota header crc")
+    check(ota[28:36] == b"\x00" * 8, "ota reserved zeroed")
+
+    # The firmware's MPEG-2 CRC and this zlib CRC must not be confused: a section
+    # carrying its own MPEG CRC must give remainder 0 under the MPEG algorithm.
+    check(mpeg_crc(payload + mpeg_crc_bytes(payload)) == 0, "mpeg2 crc self-check")
+
+    print(f"selftest: {'PASS' if fails == 0 else 'FAILED'} ({fails} failure(s))")
+    return 0 if fails == 0 else 1
+
+
+def mpeg_crc_bytes(data: bytes) -> bytes:
+    poly = 0x04C11DB7
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc ^= byte << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ poly) & 0xFFFFFFFF if crc & 0x80000000 else (crc << 1) & 0xFFFFFFFF
+    return crc.to_bytes(4, "big")
+
+
+def mpeg_crc(data: bytes) -> int:
+    poly = 0x04C11DB7
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc ^= byte << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ poly) & 0xFFFFFFFF if crc & 0x80000000 else (crc << 1) & 0xFFFFFFFF
+    return crc
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--elf-bin", default="build/ali_m3510c_fw.bin")
+    ap.add_argument("--logo", default=None)
+    ap.add_argument("--defaultdb", default=None)
+    ap.add_argument("--base", default=None, help="existing 4 MiB dump to preserve the bootloader from")
+    ap.add_argument("--out", default="build/full_4mb_flash.bin")
+    ap.add_argument("--ota", default=None, help="also write an OTA container to this path")
+    ap.add_argument("--version", type=int, default=1)
+    ap.add_argument("--build-date", type=int, default=20261204)
+    ap.add_argument("--selftest", action="store_true")
+    args = ap.parse_args(argv)
+
+    if args.selftest:
+        return selftest()
+
+    try:
+        maincode = read_file(Path(args.elf_bin), "firmware image")
+        logo = read_file(Path(args.logo), "logo") if args.logo else None
+        defaultdb = read_file(Path(args.defaultdb), "default database") if args.defaultdb else None
+        base = read_file(Path(args.base), "base dump") if args.base else None
+
+        image = build_image(maincode, logo, defaultdb, base)
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(image)
+
+        if base is None:
+            print("warning: no --base given, the bootloader region is left erased (0xFF);")
+            print("         flash this image only through the serial loader, never over a live unit.")
+
+        print(f"wrote {out} ({len(image)} bytes)")
+        print(show_layout(bytes(image)))
+        print(f"  maincode crc32 0x{zlib.crc32(maincode) & 0xFFFFFFFF:08X}  "
+              f"sha256 {hashlib.sha256(maincode).hexdigest()[:16]}...")
+
+        if args.ota:
+            blob = ota_file(maincode, args.version, args.build_date)
+            Path(args.ota).write_bytes(blob)
+            print(f"wrote {args.ota} ({len(blob)} bytes, OTA header v{args.version})")
+    except PackError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

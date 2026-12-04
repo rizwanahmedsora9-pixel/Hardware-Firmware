@@ -1,0 +1,15 @@
+# Build products: never commit images, maps or objects.
+build/
+*.o
+*.d
+*.elf
+*.map
+*.bin
+
+# Your own unit's dump must never end up in the repository.
+original_dump.bin
+full_4mb_flash.bin
+
+# Python
+__pycache__/
+*.pyc

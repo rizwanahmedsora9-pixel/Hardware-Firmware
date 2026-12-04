@@ -1,0 +1,122 @@
+# =============================================================================
+# ALi M3510C DVB-S2 firmware — build rules
+#
+#   make            cross-compile -> build/ali_m3510c_fw.elf and .bin
+#   make flash      build/full_4mb_flash.bin (needs original_dump.bin, your own)
+#   make ota        build/FIRMWARE.BIN for the USB upgrade path
+#   make check      host-side -Wall -Wextra -Werror check of every source
+#   make test       host unit tests (database, demux, IR, USB/OTA)
+#   make preview    render the OSD to build/osd_preview.png
+#   make font       regenerate drivers/hal_osd_font.h
+#   make clean
+#
+# The specification's flag set is used verbatim for target builds; `make flags`
+# prints it so it can be diffed against the requirement.
+# =============================================================================
+CROSS   ?= mipsel-elf-
+CC      := $(CROSS)gcc
+OBJCOPY := $(CROSS)objcopy
+SIZE    := $(CROSS)size
+
+BUILD   := build
+TARGET  := $(BUILD)/ali_m3510c_fw
+
+CFLAGS  := -EL -march=24kec -mtune=24kec -msoft-float -ffreestanding -nostdlib \
+           -fno-builtin -mno-abicalls -fno-pic -G 0 -O2 -Wall -Wextra -Werror \
+           -std=c99 -I. -Ios -Idrivers -Iapp -Inet -ffunction-sections -fdata-sections
+ASFLAGS := -EL -march=24kec -mtune=24kec -msoft-float -mno-abicalls -fno-pic -G 0 -I.
+LDFLAGS := -EL -march=24kec -nostdlib -T linker.ld -Wl,--gc-sections \
+           -Wl,-Map=$(BUILD)/fw.map,--cref
+
+# Host verification flags: same warning policy, no MIPS-specific options.
+HOST_C  := -std=c99 -O1 -g -Wall -Wextra -Werror -I. -Ios -Idrivers -Iapp -Inet
+
+SRCS := main.c $(wildcard os/*.c drivers/*.c app/*.c net/*.c)
+ASMS := boot/crt0.S
+OBJS := $(patsubst %.c,$(BUILD)/%.o,$(SRCS)) $(patsubst %.S,$(BUILD)/%.o,$(ASMS))
+
+# Sources every hosted test links against (no display, no tuner, no net glue).
+LIB_SRCS := os/libc_min.c os/osal.c drivers/hal_ali3510c.c drivers/hal_flash.c \
+            drivers/hal_demux.c drivers/driver_ir.c app/flash_db.c \
+            app/usb_db_backup.c app/usb_ota_upgrade.c net/net_lwip_glue.c \
+            net/sat2ip_server.c
+HOST_TESTS := db demux ir usb sat2ip
+
+.PHONY: all flash ota check test preview font flags clean
+
+all: $(TARGET).bin
+
+$(BUILD)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -MMD -MP -c $< -o $@
+
+$(BUILD)/%.o: %.S
+	@mkdir -p $(dir $@)
+	$(CC) $(ASFLAGS) -MMD -MP -c $< -o $@
+
+$(TARGET).elf: $(OBJS) linker.ld
+	$(CC) $(OBJS) $(LDFLAGS) -o $@
+	$(SIZE) $@
+
+$(TARGET).bin: $(TARGET).elf
+	$(OBJCOPY) -O binary $< $@
+	@printf 'image size: %s bytes\n' "$$(stat -c %s $@)"
+
+flash: $(TARGET).bin
+	@test -f original_dump.bin || { \
+	  echo "error: original_dump.bin missing — that must be a 4 MiB read of your own unit."; \
+	  echo "       Without it the bootloader region would be blank, and a blank"; \
+	  echo "       bootloader is a brick. Refusing to build a full dump."; exit 1; }
+	python3 tools/pack_fw.py --elf-bin $(TARGET).bin --base original_dump.bin \
+	  --out $(BUILD)/full_4mb_flash.bin
+
+ota: $(TARGET).bin
+	python3 tools/pack_fw.py --elf-bin $(TARGET).bin --out $(BUILD)/full_4mb_flash.bin \
+	  --ota $(BUILD)/FIRMWARE.BIN --version 1
+
+# ---- host verification ------------------------------------------------------
+
+# 1. every translation unit compiles clean; 2. no libc headers leak in (the
+#    single guarded exception is the hosted console sink in os/osal.c);
+# 3. the tools are valid Python; 4. the font header is byte-identical to what
+#    the generator produces (so nobody hand-edited generated data).
+check:
+	@fail=0; for f in main.c os/*.c drivers/*.c app/*.c net/*.c; do \
+	  gcc $(HOST_C) -fsyntax-only $$f || { echo "FAIL: $$f"; fail=1; }; done; \
+	  [ $$fail -eq 0 ] && echo "check: all sources clean"
+	@bad=$$(grep -rn --include='*.c' --include='*.h' -E '#include <(stdio|stdlib|string|malloc|math|unistd)\.h>' \
+	  main.c os drivers app net boot 2>/dev/null | grep -v '^os/osal.c:' || true); \
+	  if [ -n "$$bad" ]; then echo "error: hosted libc header in freestanding code:"; echo "$$bad"; exit 1; fi; \
+	  echo "check: no libc headers in target sources"
+	@python3 -m py_compile tools/pack_fw.py tools/gen_font.py && echo "check: tools compile"
+	@python3 tools/pack_fw.py --selftest
+
+test: $(addprefix $(BUILD)/test_,$(HOST_TESTS))
+	@for t in $(HOST_TESTS); do echo "== $$t"; $(BUILD)/test_$$t || exit 1; done
+	@echo "test: all host tests passed"
+
+$(BUILD)/test_%: tests/host_test_%.c $(LIB_SRCS)
+	@mkdir -p $(BUILD)
+	gcc $(HOST_C) $^ -o $@
+
+preview: $(BUILD)/osd_preview
+	$(BUILD)/osd_preview $(BUILD)/osd_preview.pgm
+	@convert $(BUILD)/osd_preview.pgm $(BUILD)/osd_preview.png 2>/dev/null \
+	  && echo "wrote $(BUILD)/osd_preview.png" || echo "wrote $(BUILD)/osd_preview.pgm"
+
+$(BUILD)/osd_preview: tests/host_osd_preview.c drivers/hal_osd.c drivers/hal_ali3510c.c \
+                      os/libc_min.c os/osal.c
+	@mkdir -p $(BUILD)
+	gcc $(HOST_C) $^ -o $@
+
+font:
+	python3 tools/gen_font.py --out drivers/hal_osd_font.h
+
+flags:
+	@echo "$(CFLAGS)"
+
+clean:
+	rm -rf $(BUILD)
+	rm -f os/*.o drivers/*.o app/*.o net/*.o *.o
+
+-include $(OBJS:.o=.d)

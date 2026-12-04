@@ -1,0 +1,56 @@
+/* ALi M3510C — flat, no-MMU image.
+ * KSEG0 cached RAM at 0x80000000, DMA window at 0x81C00000 (uncached alias used
+ * by the drivers through DMA_ADDR()). Entry offset 0x200 matches the vendor
+ * loader convention for this family. */
+ENTRY(_start)
+
+MEMORY
+{
+    RAM_KSEG0 (rwx) : ORIGIN = 0x80000200, LENGTH = 28M - 0x200
+    RAM_DMA   (rw)  : ORIGIN = 0x81C00000, LENGTH = 4M
+}
+
+_stack_top = 0x81BFFFF0;
+_gp        = _data_start + 0x7ff0;   /* ABI small-data window; unused with -G 0 */
+
+SECTIONS
+{
+    .text : ALIGN(16)
+    {
+        *(.text.start)
+        *(.text .text.*)
+    } > RAM_KSEG0
+
+    .rodata : ALIGN(16)
+    {
+        *(.rodata .rodata.*)
+        *(.srodata .srodata.*)
+    } > RAM_KSEG0
+
+    .data : ALIGN(16)
+    {
+        _data_start = .;
+        *(.data .data.*)
+        *(.sdata .sdata.*)
+        _data_end = .;
+    } > RAM_KSEG0
+
+    .bss (NOLOAD) : ALIGN(16)
+    {
+        _bss_start = .;
+        *(.bss .bss.*) *(COMMON) *(.sbss .sbss.*)
+        . = ALIGN(16);
+        _bss_end = .;
+    } > RAM_KSEG0
+
+    .dma_buffers (NOLOAD) : ALIGN(32)
+    {
+        _dma_start = .;
+        *(.dma_buffers)
+        *(.dma_buffers.*)
+        . = ALIGN(32);
+        _dma_end = .;
+    } > RAM_DMA
+
+    /DISCARD/ : { *(.comment) *(.note*) *(.MIPS.abiflags) *(.reginfo) }
+}
