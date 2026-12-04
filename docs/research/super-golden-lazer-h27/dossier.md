@@ -1,6 +1,12 @@
 # Super Golden Lazer **H27** — device dossier
 
-**Status:** first-pass research, 2026-12-04 · **Confidence:** platform-level solid, unit-level partial
+**Status:** second pass, 2026-12-04 · **Confidence:** platform-level solid, unit-level partial
+
+> **Provenance note.** The 4 MiB images used as raw material came from a public dump repo.
+> Per the owner's instruction that repo is **not** treated as evidence: every structural claim
+> below is derived from the binary's own format and cross-checked against vendor SDK headers.
+> A different image of the same model would give the same conclusions — the hashes in §5.3 are
+> for *identification*, not authority.
 **Analyst note:** every claim below is tagged. `[verified]` = I checked it in a file, a dump, or a
 source I actually read. `[inferred]` = follows from verified facts, reasoning shown.
 `[speculative]` = hypothesis, with the test that would settle it. `UNKNOWN` = not established;
@@ -67,38 +73,24 @@ claim about the H27 itself as unverified until an actual listing is captured.
 
 ---
 
-## 4. Hardware platform — and how I know
+## 4. Hardware platform — read out of the bootloader
 
-`[verified]` The dump is a **4,194,304-byte image** with the ALi container layout: a 16-byte block
-header carrying the ASCII magic `NCRC` at offset 12, then 16-byte name, 16-byte version and
-16-byte date fields, repeated at fixed flash offsets.
+Full analysis: **[`soc-and-memory-map.md`](soc-and-memory-map.md)**. Summary:
 
-`[verified]` The first block declares block ID bytes `23 01 00 10` and the name `bootloader`.
-That **exact** container ID is documented for another ALi set-top box (Amiko SHD-8240, ALi
-**M3606**, block table listing `23010010 … bootloader / M3606B 1.1.3`) on a satellite forum
-archive [S10]. Independent confirmation that this is the ALi `.abs` family, not Sunplus,
-not GX6605S.
+| Fact | Value | Confidence |
+|---|---|---|
+| CPU | **MIPS32, little-endian, o32** (855 stack prologues, 511 `jr $ra`, zero under BE/ARM) | `[verified]` |
+| SoC vendor | **ALi** — `ALI_SOC_BASE = 0xB8000000`, same base as the vendor MIPS SDK | `[verified]` |
+| SoC identity | The bootloader reads `0xB8000000`, shifts right 16, and compares against **0x3505, 0x3503, 0x3603, 0x3701, 0x3821** | `[verified]` |
+| Exact die in your unit | one of the above — **must be read on hardware** (`0xB8000000 >> 16`) | `UNKNOWN` |
+| "ALI3510C / HW102.02.999" | board + software identity, not a die marking | `[inferred]` |
+| Flash | 4 MiB SPI NOR (32 Mbit) | `[verified]` (image size) |
+| DRAM window | physical `0x01000000` → KSEG0 `0x81000000`, KSEG1 `0xA1000000` (the `HEAD` load address) | `[verified]` |
+| RAM size / tuner | not in plaintext | `UNKNOWN` |
 
-`[inferred]` **SoC = ALi M35xx family, sold as "ALI3510C".** Reasoning, each step checkable:
-1. The firmware file distributed for this exact box is named
-   `HW102.02.999-V-5079-By-www.receiveroption.com.abs` [S4].
-2. Multiple independent 2026 firmware sites map `HW102.02.999` → **ALI3510C**, 4 MB `.abs`,
-   USB upgrade, hidden menu `6666` [S11][S12][S13].
-3. The container in the H27 dump is the ALi `.abs` container (§4, [S10]).
-4. The bootloader region is MIPS code (`lui`/`jr`-style encodings, "HEAD" tag at `0x258`),
-   consistent with ALi's MIPS cores. `[verified]` by inspection; disassembly not performed.
-
-`[verified]` `ALIOSDRSC` appears as a resource tag inside the image — an ALi OS resource marker.
-
-**Physical identification procedure** (do this on real hardware before trusting any of the above):
-1. Menu → Tools → Information / System Information. Record **chipset, HW version, SW version**
-   exactly. `[verified]` that this menu exists on this platform [S11].
-2. Open the case. Photograph: SoC marking (ALi `M3511C`/`M3510C`/`M3520`), SPI flash marking
-   (`25Q32` family expected: W25Q32, GD25Q32, MX25L32…), tuner can marking.
-3. Read the flash with a CH341A/SPI clip — a 4 MiB read must reproduce exactly
-   `sha256 fea5556e…1425d5` if your unit carries the same build (see §5.3 for hashes).
-
----
+`[verified]` The decisive point: **one bootloader, five dies.** Chip identity is a runtime strap
+fact, not a firmware fact — so hunting firmware files can never name the silicon. A UART read at
+115 200 8E1 does it in seconds (§6 of the SoC doc).
 
 ## 5. Firmware anatomy (from the actual image)
 

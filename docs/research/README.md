@@ -7,7 +7,7 @@ questions with the experiment that closes each, and dated sources. Claims are ta
 
 | Study | Subject | Status | Verdict |
 |---|---|---|---|
-| [`super-golden-lazer-h27/`](super-golden-lazer-h27/dossier.md) | Super Golden Lazer H27 satellite receiver | first pass, 2026-12-04 | ALi3510C-class rebadged FTA box; platform identified from firmware, exact SoC still needs a case photo |
+| [`super-golden-lazer-h27/`](super-golden-lazer-h27/dossier.md) · [SoC & memory map](super-golden-lazer-h27/soc-and-memory-map.md) | Super Golden Lazer H27 satellite receiver | second pass, 2026-12-04 | ALi MIPS32 SoC; bootloader probes chip IDs 0x3505/0x3503/0x3603/0x3701/0x3821 — die read from `0xB8000000>>16` on hardware |
 
 **Rule for every study:** binaries are analysed, hashed and described — but not redistributed when
 they contain licensed key material (HDCP/DRM) or third-party user data. Keep the evidence
