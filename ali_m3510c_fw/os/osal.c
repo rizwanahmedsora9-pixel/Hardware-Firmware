@@ -25,6 +25,13 @@ int osal_task_add(const char *name, void (*fn)(void), uint32_t period_ms)
     return -1;
 }
 
+int osal_task_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < OSAL_MAX_TASKS; i++) if (s_tasks[i].fn) n++;
+    return n;
+}
+
 static osal_task_t *find(const char *name)
 {
     for (int i = 0; i < OSAL_MAX_TASKS; i++)

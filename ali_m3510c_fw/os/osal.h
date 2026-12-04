@@ -27,6 +27,7 @@ void     osal_task_suspend(const char *name);
 void     osal_task_resume(const char *name);
 void     osal_run(void) __attribute__((noreturn));
 void     osal_poll(void);                  /* one scheduler pass (used by tests) */
+int      osal_task_count(void);            /* registered tasks, for the info screen */
 uint32_t osal_uptime_ms(void);
 void     osal_delay_ms(uint32_t ms);
 void     osal_yield(void);

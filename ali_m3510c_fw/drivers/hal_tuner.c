@@ -72,7 +72,7 @@ int tuner_tune(const tp_params_t *tp, uint32_t timeout_ms)
     uint32_t if_khz = (tp->freq_khz > IF_CENTER_KHZ) ? (tp->freq_khz - IF_CENTER_KHZ)
                                                      : (IF_CENTER_KHZ - tp->freq_khz);
     REG32(DEMOD_NCO) = nco_word(if_khz);
-    REG32(DEMOD_SYMRATE) = tp->symbol_ksps * 1000u / 1000u;   /* ksym/s as written */
+    REG32(DEMOD_SYMRATE) = tp->symbol_ksps;   /* the block takes ksym/s as an integer */
     REG32(DEMOD_CTRL) = tp->dvbs2 ? 0x02u : 0x01u;            /* modulation select */
 
     uint32_t t0 = hal_millis();

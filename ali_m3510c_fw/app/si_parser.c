@@ -5,7 +5,6 @@
 
 si_ctx_t g_si;
 
-static uint16_t s_pmt_pids[SI_MAX_PROGRAMS];
 static int s_pmt_open[SI_MAX_PROGRAMS];
 
 static uint16_t rd16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }

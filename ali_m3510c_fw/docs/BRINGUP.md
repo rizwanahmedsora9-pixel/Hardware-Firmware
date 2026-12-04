@@ -132,8 +132,13 @@ full-chip read of a working unit before you start.
 | `db` | magic/CRC rejection, A/B failover, both banks corrupt → factory, channel navigation, stable sort |
 | `demux` | PSI reassembly across packet boundaries, MPEG-2 CRC rejection, continuity-counter gaps |
 | `ir` | NEC decode with 10 % timing jitter, complement-check rejection, repeat frames, noise immunity |
+| `si` | PAT→PMT→SDT with CA descriptor, DVB text, EIT short events, MJD→date including the 2000-02-29 leap day, repeated sections not duplicating events |
 | `usb` | backup file CRC, corruption detection, import, OTA header validation, oversize refusal, bootloader untouched |
 | `sat2ip` | SSDP answer with the correct LOCATION, DESCRIBE/SETUP/PLAY/TEARDOWN, RTP header and sequence |
+
+Writing the `si` suite paid for itself immediately: it caught a real decoder bug —
+EIT `running_status` is bits 7:5 of the event's flags byte, and the first version
+shifted the whole byte instead, so no event was ever marked as on-air.
 
 What that does **not** prove: any register write. Those are hypotheses until §4.
 

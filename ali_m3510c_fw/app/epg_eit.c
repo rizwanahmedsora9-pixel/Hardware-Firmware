@@ -131,7 +131,9 @@ int epg_parse_eit(const uint8_t *sec, uint16_t len)
         uint32_t start = epg_dvb_time(sec + off + 2);
         uint32_t dur = (((uint32_t)sec[off + 7] << 16) | ((uint32_t)sec[off + 8] << 8) |
                         sec[off + 9]) & 0x00FFFFFFu;
-        uint16_t running = (uint16_t)((sec[off + 10] & 0xE0u) << 8) | sec[off + 11];
+        /* Byte +10 carries running_status in bits 7:5, free_CA_mode in bit 4,
+         * and the top 4 bits of the descriptors_loop_length in bits 3:0. */
+        uint8_t  running = (uint8_t)((sec[off + 10] >> 5) & 0x07u);
         uint16_t dloop = (uint16_t)(((sec[off + 10] & 0x0Fu) << 8) | sec[off + 11]);
         uint16_t dstart = (uint16_t)(off + 12);
         if ((uint16_t)(dstart + dloop) > (uint16_t)(sec_len - 4)) break;
@@ -140,7 +142,7 @@ int epg_parse_eit(const uint8_t *sec, uint16_t len)
         if (ev) {
             ev->start_unix = start;
             ev->duration_s = dur;
-            ev->running = (running == 4) ? 1 : 0;
+            ev->running = (running == 4) ? 1 : 0;   /* 4 = running */
             parse_descriptors(ev, sec + dstart, dloop);
         }
         off = (uint16_t)(dstart + dloop);

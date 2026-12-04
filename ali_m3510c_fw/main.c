@@ -221,8 +221,9 @@ static void system_info_draw(void)
     osd_textf(4, 10, COLOR_WHITE, COLOR_DARKBLUE, "Network    %s", net_state_name());
     osd_textf(4, 11, COLOR_WHITE, COLOR_DARKBLUE, "SAT>IP     %d client(s), %u ts errors",
               sat2ip_client_count(), (unsigned)g_sat2ip.ts_errors);
-    osd_textf(4, 12, COLOR_WHITE, COLOR_DARKBLUE, "Uptime     %u s  (soft OTA mk %u)",
-              (unsigned)(hal_millis() / 1000u), (unsigned)OTA_PART_MAINCODE);
+    osd_textf(4, 12, COLOR_WHITE, COLOR_DARKBLUE, "Uptime     %u s   tasks %u",
+              (unsigned)(hal_millis() / 1000u),
+              (unsigned)osal_task_count());
     osd_text(4, 18, "EXIT returns to TV", COLOR_GREY, COLOR_DARKBLUE);
     osd_commit();
 }
@@ -312,7 +313,8 @@ static void handle_key(uint16_t key)
         draw_tv();
         return;
     case KEY_OK:
-        if (s_screen == SCREEN_MENU) { key_number(1); }
+        if (s_screen == SCREEN_TV) { s_screen = SCREEN_LIST; channel_list_draw(); }
+        else if (s_screen == SCREEN_LIST) { s_screen = SCREEN_TV; draw_tv(); }
         return;
     case KEY_INFO:  system_info_draw(); s_screen = SCREEN_INFO; return;
     case KEY_EPG:   epg_dump(); banner("EPG dumped to console", 1500); return;

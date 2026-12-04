@@ -5,7 +5,10 @@
 #include "drivers/hal_ali3510c.h"
 #include "os/libc_min.h"
 
-#define SI_TIMEOUT_MS        2500u
+/* Long enough for a slow multiplex, short enough that a dead transponder does
+ * not hold the CPU for seconds. This wait is the longest blocking moment in the
+ * firmware; the IR task cannot sample keys during it. */
+#define SI_TIMEOUT_MS        1500u
 #define SCAN_LO_KHZ          3400000u    /* C-band 3.4 GHz ... */
 #define SCAN_HI_KHZ          4200000u    /* ... 4.2 GHz, 2 MHz steps    */
 #define SCAN_STEP_KHZ        2000u

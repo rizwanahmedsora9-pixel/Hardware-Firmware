@@ -9,7 +9,7 @@ Target: MIPS32 little-endian (`-march=24kec`, soft float), loaded at
 
 ```sh
 make check                 # every source, host gcc, -Wall -Wextra -Werror
-make test                  # 5 host unit suites (database, demux, IR, USB, SAT>IP)
+make test                  # 6 host unit suites (database, demux, PSI/SI, IR, USB, SAT>IP)
 make preview               # render the OSD to build/osd_preview-*.png
 ./tools/setup_toolchain.sh --check   # find/verify a MIPS cross compiler
 
@@ -85,8 +85,9 @@ Rendered from the real drawing code on a PC (`make preview`), not mock-ups:
 
 ## Status
 
-Working and tested on the host: database, PSI/SI, demux, DiSEqC framing, NEC IR,
-USB backup/upgrade logic, SAT>IP protocol, OSD rendering.
+Working and tested on the host: database, PSI/SI/EIT, demux, DiSEqC framing, NEC
+IR, USB backup/upgrade logic, SAT>IP protocol, OSD rendering. Six suites, all
+passing; writing the PSI/SI one found a real `running_status` decode bug.
 
 Not yet possible: a cross build (no toolchain in the authoring environment), any
 register-level verification, Wi-Fi (no USB host stack or RT5370 driver in tree),

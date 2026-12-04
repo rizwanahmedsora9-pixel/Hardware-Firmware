@@ -46,6 +46,11 @@ SECTIONS
     .dma_buffers (NOLOAD) : ALIGN(32)
     {
         _dma_start = .;
+        /* The OSD framebuffer comes first and the section starts at the very
+         * beginning of RAM_DMA, so it lands exactly on 0x81C00000 — the address
+         * the video back-end reads. osd_init() prints a warning if it does not,
+         * because a silent mismatch looks like a scrambled picture, not a bug. */
+        *(.dma_buffers.osd)
         *(.dma_buffers)
         *(.dma_buffers.*)
         . = ALIGN(32);

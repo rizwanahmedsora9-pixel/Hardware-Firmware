@@ -38,9 +38,9 @@ OBJS := $(patsubst %.c,$(BUILD)/%.o,$(SRCS)) $(patsubst %.S,$(BUILD)/%.o,$(ASMS)
 # Sources every hosted test links against (no display, no tuner, no net glue).
 LIB_SRCS := os/libc_min.c os/osal.c drivers/hal_ali3510c.c drivers/hal_flash.c \
             drivers/hal_demux.c drivers/driver_ir.c app/flash_db.c \
-            app/usb_db_backup.c app/usb_ota_upgrade.c net/net_lwip_glue.c \
-            net/sat2ip_server.c
-HOST_TESTS := db demux ir usb sat2ip
+            app/si_parser.c app/epg_eit.c app/usb_db_backup.c \
+            app/usb_ota_upgrade.c net/net_lwip_glue.c net/sat2ip_server.c
+HOST_TESTS := db demux ir si usb sat2ip
 
 .PHONY: all flash ota check test preview font flags clean
 
