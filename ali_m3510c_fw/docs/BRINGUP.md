@@ -151,10 +151,14 @@ What that does **not** prove: any register write. Those are hypotheses until §4
   `net_init()` fails cleanly and the Wi-Fi screens report "no adapter".
 * **CH455 datasheet.** Init sequences are a table to be corrected, not a reference.
 * **Wi-Fi hardware.** See above: the RT5370 driver is not in the tree.
-* **Executed code.** The image builds and is verified statically (`docs/BUILD.md`):
-  26 objects, zero warnings, entry and layout as specified, no FPU instructions,
-  every jump target in-image. It has still never run on a receiver, so §2 stands
-  unchanged — the register maps remain hypotheses until §4 is walked.
+* **Executed code.** The image builds, is verified statically (`docs/BUILD.md`) and
+  now *executes* — in `sim/`, a MIPS32 interpreter plus a model of the registers
+  this firmware touches (`docs/SIMULATOR.md`). It boots, draws its menu, answers
+  the remote and round-trips its database through an emulated SPI NOR. It has
+  still never run on a receiver, and the simulator encodes the same assumptions
+  the firmware does — a wrong base address is wrong in both places and looks fine
+  in both. So §2 stands unchanged: the register maps remain hypotheses until §4
+  is walked.
 * **A full-chip image.** `make flash` needs `original_dump.bin` from your own unit,
   and it will tell you so.
 

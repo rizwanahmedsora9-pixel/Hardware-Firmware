@@ -12,8 +12,11 @@ make llvm                  # LLVM build: build/llvm/ali_m3510c_fw.{elf,bin} + ma
 make llvm-4mb              # ... plus build/llvm/full_4mb_flash.bin
 make verify                # entry point, memory layout, codegen, flash fit
 
+make sim                   # boot it in the browser simulator: http://127.0.0.1:8000/sim/ui.html
+make sim-check             # headless: boot, press MENU, screenshot, exit code
+
 make check                 # every source, host gcc, -Wall -Wextra -Werror
-make test                  # 7 host unit suites (db, demux, PSI/SI, IR, int64, USB, SAT>IP)
+make test                  # 8 host unit suites (db, demux, PSI/SI, IR, int64, libc, USB, SAT>IP)
 make preview               # render the OSD to build/osd_preview-*.png
 
 make                       # same firmware with a gcc mipsel toolchain
@@ -21,10 +24,28 @@ make ota                   # build/FIRMWARE.BIN for the USB upgrade path
 make flash                 # build/full_4mb_flash.bin (requires original_dump.bin)
 ```
 
-The LLVM build is verified end to end — **26 objects, zero warnings; 54 250-byte
+The LLVM build is verified end to end — **26 objects, zero warnings; 55 018-byte
 image; entry at `0x80000200`; `.dma_buffers` at `0x81C00000`; 457 `jal`, 0
 floating-point instructions**. Details and the five defects the LLVM toolchain
 exposed: `docs/BUILD.md`.
+
+## Watch it run
+
+`sim/` is a ~450-line MIPS32 interpreter plus a machine model for the handful of
+registers this firmware touches. `make sim` boots `build/llvm/ali_m3510c_fw.bin` —
+the same image the flasher writes, no vendor code and no flash dump — and shows
+the OSD, the UART log and a working remote in the browser.
+
+![Main menu drawn by the firmware](docs/images/sim-menu.png)
+
+| | |
+|---|---|
+| ![System information](docs/images/sim-info.png) | ![Blind scan](docs/images/sim-scan.png) |
+
+Running it has already paid for itself twice: it found a **boot hang** (the
+millisecond clock discarded its remainder, so `hal_delay_ms()` never expired — a
+dead box on real hardware too) and a **missing `-` flag in `vsnprintf`**. Details,
+including what the simulator does *not* prove: `docs/SIMULATOR.md`.
 
 ## Read this before flashing
 
@@ -59,6 +80,9 @@ tools/             build_llvm.sh (clang+LLD build), verify_image.py (static
                    checks), pack_fw.py (4 MiB + OTA images), gen_font.py,
                    setup_toolchain.sh
 tests/             host unit tests and the OSD preview renderer
+sim/               MIPS32 interpreter + machine model + browser UI (no vendor code)
+docs/BUILD.md      the LLVM build: exact commands, layout, deviations
+docs/SIMULATOR.md  what the simulator proves, and what it does not
 docs/BRINGUP.md    verified vs unverified, bench checklist, recovery
 ```
 
@@ -100,10 +124,15 @@ required origin, `.dma_buffers` at `0x81C00000`, zero floating-point instruction
 every jump target in-image, no undefined symbols. `docs/BUILD.md` has the exact
 commands and the measured layout.
 
+**Runs, in the simulator.** Boots to the task loop, draws its banner and menu,
+answers the remote, writes and re-reads its database through the emulated SPI NOR.
+`docs/SIMULATOR.md` explains exactly what that does and does not establish.
+
 Working and tested on the host: database, PSI/SI/EIT, demux, DiSEqC framing, NEC
-IR, 64-bit runtime helpers, USB backup/upgrade logic, SAT>IP protocol, OSD
-rendering. Seven suites, all passing; writing them found a real `running_status`
-decode bug and a 64-bit division gap that only shows up when the image is linked.
+IR, 64-bit runtime helpers, the formatter, USB backup/upgrade logic, SAT>IP
+protocol, OSD rendering. Eight suites, all passing; writing them found a real
+`running_status` decode bug and a 64-bit division gap that only shows up when the
+image is linked.
 
 Not yet done: any register-level verification on hardware, Wi-Fi (no USB host
 stack or RT5370 driver in tree), and a full-chip image (needs a dump of your own

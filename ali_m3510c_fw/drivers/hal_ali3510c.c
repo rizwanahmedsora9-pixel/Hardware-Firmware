@@ -8,6 +8,7 @@
 
 static uint32_t s_last_count;
 static uint32_t s_millis;
+static uint32_t s_frac;          /* counts carried over from the last interval */
 static int      s_console_ok = 1;
 
 static inline uint32_t cp0_count(void)
@@ -44,6 +45,7 @@ void hal_early_init(void)
 {
     s_last_count = cp0_count();
     s_millis = 0;
+    s_frac = 0;
     hal_wdt_disable();
 }
 
@@ -104,7 +106,28 @@ uint32_t hal_millis(void)
     uint32_t now = cp0_count();
     uint32_t delta = now - s_last_count;
     s_last_count = now;
-    s_millis += delta / COUNT_PER_MS;
+
+    /* Whole seconds first: after a long gap (an interrupt-free flash erase, a
+     * spin in a driver) the phase of the sub-millisecond remainder is meaningless. */
+    if (delta >= COUNT_PER_MS) {
+        uint32_t ms = delta / COUNT_PER_MS;
+        s_millis += ms;
+        delta -= ms * COUNT_PER_MS;
+        s_frac = 0;
+    }
+
+    /* Then keep the remainder. Truncating each interval to whole milliseconds was
+     * a real boot hang: hal_delay_ms() polls this function every few dozen counts,
+     * every poll produced 0 ms, and the timeout never expired. Found by running
+     * the image in sim/ — it stopped inside the first hal_delay_ms(10) at
+     * tuner_init(). s_frac < COUNT_PER_MS and delta < COUNT_PER_MS here, so the
+     * sum fits and cannot wrap; no 64-bit arithmetic on the delay path. */
+    uint32_t acc = s_frac + delta;
+    if (acc >= COUNT_PER_MS) {
+        s_millis++;
+        acc -= COUNT_PER_MS;
+    }
+    s_frac = acc;
     return s_millis;
 }
 

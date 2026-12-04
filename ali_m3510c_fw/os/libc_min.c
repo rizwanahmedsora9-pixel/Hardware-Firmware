@@ -148,8 +148,15 @@ int vsnprintf(char *buf, size_t size, const char *fmt, __builtin_va_list ap)
     for (; *fmt; fmt++) {
         if (*fmt != '%') { out_ch(&o, *fmt); continue; }
         fmt++;
-        int zero = 0, width = 0;
-        if (*fmt == '0') { zero = 1; fmt++; }
+        int zero = 0, left = 0, width = 0;
+        /* Flags, in any order: zero padding and left justification. The left
+         * flag was missing, so "[init] %-14s" printed the format text itself —
+         * the first thing the simulator showed when it ran the image. */
+        for (;;) {
+            if (*fmt == '-') { left = 1; fmt++; }
+            else if (*fmt == '0' && !left) { zero = 1; fmt++; }
+            else break;
+        }
         while (*fmt >= '0' && *fmt <= '9') { width = width * 10 + (*fmt - '0'); fmt++; }
 
         switch (*fmt) {
@@ -157,8 +164,9 @@ int vsnprintf(char *buf, size_t size, const char *fmt, __builtin_va_list ap)
             const char *s = __builtin_va_arg(ap, const char *);
             if (!s) s = "(null)";
             int n = (int)strnlen(s, 4096);
-            out_pad(&o, ' ', width - n);
-            while (n--) out_ch(&o, *s++);
+            if (!left) out_pad(&o, ' ', width - n);
+            for (int i = 0; i < n; i++) out_ch(&o, s[i]);
+            if (left) out_pad(&o, ' ', width - n);
             break;
         }
         case 'c': out_ch(&o, (char)__builtin_va_arg(ap, int)); break;
@@ -167,17 +175,29 @@ int vsnprintf(char *buf, size_t size, const char *fmt, __builtin_va_list ap)
             uint32_t u; int neg = 0;
             if (v < 0) { neg = 1; u = (uint32_t)(-(v + 1)) + 1u; } else u = (uint32_t)v;
             int n = utoa(tmp, u, 10, 0);
-            out_pad(&o, zero ? '0' : ' ', width - n - neg);
-            if (neg) out_ch(&o, '-');
+            int pad = width - n - neg;
+            /* The sign goes outside the zero padding ("-042", never "0-42"). */
+            if (left) {
+                if (neg) out_ch(&o, '-');
+            } else if (zero) {
+                if (neg) out_ch(&o, '-');
+                out_pad(&o, '0', pad);
+            } else {
+                out_pad(&o, ' ', pad);
+                if (neg) out_ch(&o, '-');
+            }
             while (n) out_ch(&o, tmp[--n]);
+            if (left) out_pad(&o, ' ', pad);
             break;
         }
         case 'u': case 'x': case 'X': {
             uint32_t v = __builtin_va_arg(ap, uint32_t);
             unsigned base = (*fmt == 'u') ? 10u : 16u;
             int n = utoa(tmp, v, base, *fmt == 'X');
-            out_pad(&o, zero ? '0' : ' ', width - n);
+            int pad = width - n;
+            if (!left) out_pad(&o, zero ? '0' : ' ', pad);
             while (n) out_ch(&o, tmp[--n]);
+            if (left) out_pad(&o, ' ', pad);
             break;
         }
         case 'p': {

@@ -1,0 +1,60 @@
+name: firmware
+
+# Build the firmware, verify the image, and boot it in the simulator. The
+# screenshot it produces is uploaded as an artifact, so a change that breaks the
+# UI shows up on the pull request rather than on somebody's bench.
+
+on:
+  push:
+    paths:
+      - 'ali_m3510c_fw/**'
+      - '.github/workflows/firmware.yml'
+  pull_request:
+    paths:
+      - 'ali_m3510c_fw/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ali_m3510c_fw
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # No system LLVM on the runner: the ziglang wheel ships clang, LLD and
+      # objcopy in one binary, which is what tools/build_llvm.sh looks for.
+      # capstone is only needed by tools/verify_image.py (the disassembly checks).
+      - name: Install toolchain
+        run: pip install --quiet ziglang capstone
+
+      - name: Host checks
+        run : make check
+
+      - name: Unit tests
+        run: make test
+
+      - name: Cross-build for MIPS32
+        run: ./tools/build_llvm.sh
+
+      - name: Verify the image
+        run: python3 tools/verify_image.py build/llvm/ali_m3510c_fw.elf
+
+      - name: Boot it in the simulator
+        run: node sim/run.mjs --keys 46 --png build/sim-screen.png
+
+      - name: Upload image and screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: ali-m3510c-firmware
+          path: |
+            ali_m3510c_fw/build/llvm/ali_m3510c_fw.elf
+            ali_m3510c_fw/build/llvm/ali_m3510c_fw.bin
+            ali_m3510c_fw/build/llvm/fw.map
+            ali_m3510c_fw/build/sim-screen.png
+          if-no-files-found: error

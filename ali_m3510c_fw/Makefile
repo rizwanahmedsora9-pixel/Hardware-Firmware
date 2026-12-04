@@ -47,9 +47,9 @@ LIB_SRCS := os/libc_min.c os/osal.c os/int64_math.c drivers/hal_ali3510c.c \
             drivers/hal_flash.c drivers/hal_demux.c drivers/driver_ir.c app/flash_db.c \
             app/si_parser.c app/epg_eit.c app/usb_db_backup.c \
             app/usb_ota_upgrade.c net/net_lwip_glue.c net/sat2ip_server.c
-HOST_TESTS := db demux ir si int64 usb sat2ip
+HOST_TESTS := db demux ir si int64 libc usb sat2ip
 
-.PHONY: all llvm llvm-4mb verify flash ota check test preview font flags clean
+.PHONY: all llvm llvm-4mb verify sim sim-check flash ota check test preview font flags clean
 
 all: $(TARGET).bin
 
@@ -64,6 +64,18 @@ llvm-4mb:
 
 verify:
 	python3 tools/verify_image.py build/llvm/ali_m3510c_fw.elf
+
+# The simulator: an interpreter for this image only (no vendor code, no flash
+# dump). `make sim` builds if needed and serves the page; `make sim-check` runs
+# the same thing headless and asserts the firmware boots and draws.
+SIM_PORT ?= 8000
+sim:
+	@test -f build/llvm/ali_m3510c_fw.bin || ./tools/build_llvm.sh
+	python3 sim/serve.py $(SIM_PORT)
+
+sim-check:
+	@test -f build/llvm/ali_m3510c_fw.bin || ./tools/build_llvm.sh
+	node sim/run.mjs --quiet --keys 46 --png build/sim-screen.png
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
