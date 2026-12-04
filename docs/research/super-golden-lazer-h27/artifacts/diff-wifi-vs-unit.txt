@@ -1,0 +1,8 @@
+A = /tmp/hw/dish-firmwares-main/dupm files with attached wifi/dump202611220911.abs
+B = /tmp/hw/extract/dump202611220641.abs
+differing 64-byte sectors: 99 / 65536 (0.2%)
+first at 0x3e0000, last at 0x3f78c0
+
+  64 KiB window map (X = differs):
+    0x3e0000  XXXX  (67 sectors)
+    0x3f0000  XX  (32 sectors)
