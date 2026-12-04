@@ -8,15 +8,23 @@ Target: MIPS32 little-endian (`-march=24kec`, soft float), loaded at
 `0x80000200`, 4 MiB flash image.
 
 ```sh
-make check                 # every source, host gcc, -Wall -Wextra -Werror
-make test                  # 6 host unit suites (database, demux, PSI/SI, IR, USB, SAT>IP)
-make preview               # render the OSD to build/osd_preview-*.png
-./tools/setup_toolchain.sh --check   # find/verify a MIPS cross compiler
+make llvm                  # LLVM build: build/llvm/ali_m3510c_fw.{elf,bin} + map
+make llvm-4mb              # ... plus build/llvm/full_4mb_flash.bin
+make verify                # entry point, memory layout, codegen, flash fit
 
-make                       # build/ali_m3510c_fw.elf + .bin   (needs cross gcc)
+make check                 # every source, host gcc, -Wall -Wextra -Werror
+make test                  # 7 host unit suites (db, demux, PSI/SI, IR, int64, USB, SAT>IP)
+make preview               # render the OSD to build/osd_preview-*.png
+
+make                       # same firmware with a gcc mipsel toolchain
 make ota                   # build/FIRMWARE.BIN for the USB upgrade path
 make flash                 # build/full_4mb_flash.bin (requires original_dump.bin)
 ```
+
+The LLVM build is verified end to end — **26 objects, zero warnings; 54 250-byte
+image; entry at `0x80000200`; `.dma_buffers` at `0x81C00000`; 457 `jal`, 0
+floating-point instructions**. Details and the five defects the LLVM toolchain
+exposed: `docs/BUILD.md`.
 
 ## Read this before flashing
 
@@ -47,7 +55,8 @@ app/               flash_db (shared data contract), si_parser, sat_tp_scan,
                    fta_filter, channel_editor, epg_eit, parental_lock,
                    usb_db_backup, usb_ota_upgrade, wifi_setup_ui
 net/               lwIP glue contract + SAT>IP (SSDP/RTSP/RTP) server
-tools/             pack_fw.py (4 MiB image + OTA container), gen_font.py,
+tools/             build_llvm.sh (clang+LLD build), verify_image.py (static
+                   checks), pack_fw.py (4 MiB + OTA images), gen_font.py,
                    setup_toolchain.sh
 tests/             host unit tests and the OSD preview renderer
 docs/BRINGUP.md    verified vs unverified, bench checklist, recovery
@@ -85,10 +94,17 @@ Rendered from the real drawing code on a PC (`make preview`), not mock-ups:
 
 ## Status
 
-Working and tested on the host: database, PSI/SI/EIT, demux, DiSEqC framing, NEC
-IR, USB backup/upgrade logic, SAT>IP protocol, OSD rendering. Six suites, all
-passing; writing the PSI/SI one found a real `running_status` decode bug.
+**Builds and links, verified statically.** clang 22 → ld.lld with the specified
+flags produces a 54 250-byte MIPS32r2 image: entry `0x80000200`, `.text` at the
+required origin, `.dma_buffers` at `0x81C00000`, zero floating-point instructions,
+every jump target in-image, no undefined symbols. `docs/BUILD.md` has the exact
+commands and the measured layout.
 
-Not yet possible: a cross build (no toolchain in the authoring environment), any
-register-level verification, Wi-Fi (no USB host stack or RT5370 driver in tree),
-and a full-chip image (needs a dump of your own unit). See `docs/BRINGUP.md` §7.
+Working and tested on the host: database, PSI/SI/EIT, demux, DiSEqC framing, NEC
+IR, 64-bit runtime helpers, USB backup/upgrade logic, SAT>IP protocol, OSD
+rendering. Seven suites, all passing; writing them found a real `running_status`
+decode bug and a 64-bit division gap that only shows up when the image is linked.
+
+Not yet done: any register-level verification on hardware, Wi-Fi (no USB host
+stack or RT5370 driver in tree), and a full-chip image (needs a dump of your own
+unit). See `docs/BRINGUP.md` §7.

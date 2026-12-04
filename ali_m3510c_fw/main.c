@@ -40,7 +40,13 @@
 #include "os/osal.h"
 
 #define FW_VERSION          "1.0.0"
-#define FW_BUILD_DATE       __DATE__
+
+/* Build date comes from the build system, not __DATE__: a reproducible build must
+ * not change when the clock does, and clang rejects __DATE__ under -Werror with
+ * -Wdate-time. `make` passes -DFW_BUILD_DATE="\"YYYY-MM-DD\"" (see Makefile). */
+#ifndef FW_BUILD_DATE
+#define FW_BUILD_DATE       "unspecified"
+#endif
 
 /* --- application state --------------------------------------------------- */
 

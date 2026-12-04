@@ -57,5 +57,23 @@ SECTIONS
         _dma_end = .;
     } > RAM_DMA
 
-    /DISCARD/ : { *(.comment) *(.note*) *(.MIPS.abiflags) *(.reginfo) }
+    /* Nothing the core cannot execute or the loader cannot use belongs in the
+     * image: unwind tables are pointless without an unwinder, and the ABI flags
+     * section only means something to an ELF loader this board does not have. */
+    /DISCARD/ : {
+        *(.comment)
+        *(.note*)
+        *(.MIPS.abiflags)
+        *(.reginfo)
+        *(.pdr)
+        *(.eh_frame*)
+        *(.gnu.*)
+        *(.llvm_addrsig)
+        /* With -fno-pic and -mno-abicalls nothing may reference a GOT; if some
+         * translation unit ever does, discarding it turns a silent stale pointer
+         * at 0x80000000 into a link error. */
+        *(.got) *(.got.plt)
+        *(.debug*)
+        *(.data.rel.ro*)
+    }
 }

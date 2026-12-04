@@ -7,9 +7,9 @@
 /* Three keyboard rows; the last cell of row 2 and row 3 are the space, delete and
  * OK keys. Keeping it to 32 cells total means the cursor logic stays trivial. */
 static const char k_rows[3][12] = {
-    "1234567890__",
-    "qwertyuiop__",
-    "asdfghjkl___",
+    { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '_', '_' },
+    { 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '_', '_' },
+    { 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', '_', '_', '_' },
 };
 #define KB_COLS 12
 #define KB_ROWS 3

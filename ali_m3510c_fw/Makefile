@@ -1,8 +1,10 @@
 # =============================================================================
 # ALi M3510C DVB-S2 firmware — build rules
 #
-#   make            cross-compile -> build/ali_m3510c_fw.elf and .bin
+#   make llvm       build with LLVM (clang + ld.lld + llvm-objcopy) -> build/llvm/
+#   make            cross-compile with a gcc mipsel toolchain -> build/
 #   make flash      build/full_4mb_flash.bin (needs original_dump.bin, your own)
+#   make verify     static checks of the built image (entry, layout, codegen)
 #   make ota        build/FIRMWARE.BIN for the USB upgrade path
 #   make check      host-side -Wall -Wextra -Werror check of every source
 #   make test       host unit tests (database, demux, IR, USB/OTA)
@@ -13,6 +15,10 @@
 # The specification's flag set is used verbatim for target builds; `make flags`
 # prints it so it can be diffed against the requirement.
 # =============================================================================
+# Build date is a build input, not a compiler macro: reproducible by default, and
+# clang rejects __DATE__ under -Werror.
+BUILD_DATE ?= $(shell date -u +%Y-%m-%d)
+
 CROSS   ?= mipsel-elf-
 CC      := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
@@ -23,7 +29,8 @@ TARGET  := $(BUILD)/ali_m3510c_fw
 
 CFLAGS  := -EL -march=24kec -mtune=24kec -msoft-float -ffreestanding -nostdlib \
            -fno-builtin -mno-abicalls -fno-pic -G 0 -O2 -Wall -Wextra -Werror \
-           -std=c99 -I. -Ios -Idrivers -Iapp -Inet -ffunction-sections -fdata-sections
+           -std=c99 -I. -Ios -Idrivers -Iapp -Inet -ffunction-sections -fdata-sections \
+           -DFW_BUILD_DATE='"$(BUILD_DATE)"'
 ASFLAGS := -EL -march=24kec -mtune=24kec -msoft-float -mno-abicalls -fno-pic -G 0 -I.
 LDFLAGS := -EL -march=24kec -nostdlib -T linker.ld -Wl,--gc-sections \
            -Wl,-Map=$(BUILD)/fw.map,--cref
@@ -36,15 +43,27 @@ ASMS := boot/crt0.S
 OBJS := $(patsubst %.c,$(BUILD)/%.o,$(SRCS)) $(patsubst %.S,$(BUILD)/%.o,$(ASMS))
 
 # Sources every hosted test links against (no display, no tuner, no net glue).
-LIB_SRCS := os/libc_min.c os/osal.c drivers/hal_ali3510c.c drivers/hal_flash.c \
-            drivers/hal_demux.c drivers/driver_ir.c app/flash_db.c \
+LIB_SRCS := os/libc_min.c os/osal.c os/int64_math.c drivers/hal_ali3510c.c \
+            drivers/hal_flash.c drivers/hal_demux.c drivers/driver_ir.c app/flash_db.c \
             app/si_parser.c app/epg_eit.c app/usb_db_backup.c \
             app/usb_ota_upgrade.c net/net_lwip_glue.c net/sat2ip_server.c
-HOST_TESTS := db demux ir si usb sat2ip
+HOST_TESTS := db demux ir si int64 usb sat2ip
 
-.PHONY: all flash ota check test preview font flags clean
+.PHONY: all llvm llvm-4mb verify flash ota check test preview font flags clean
 
 all: $(TARGET).bin
+
+# LLVM toolchain: clang + ld.lld + llvm-objcopy. The script finds `zig cc` (which
+# bundles clang 22 and LLD) when no system clang/lld is on PATH; see
+# tools/setup_toolchain.sh for the system-package route.
+llvm:
+	./tools/build_llvm.sh
+
+llvm-4mb:
+	./tools/build_llvm.sh --4mb
+
+verify:
+	python3 tools/verify_image.py build/llvm/ali_m3510c_fw.elf
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
