@@ -24,6 +24,12 @@
 
 static int s_ready;
 
+/* Subtraction avoids unsigned wraparound before any pointer or MMIO access. */
+static int flash_range_valid(uint32_t off, uint32_t len)
+{
+    return off <= FLASH_TOTAL_SIZE && len <= FLASH_TOTAL_SIZE - off;
+}
+
 #if defined(__mips__)
 #define FLASH_PTR(off)   ((const void *)(uintptr_t)(FLASH_MMAP_BASE + (uint32_t)(off)))
 #else
@@ -98,7 +104,8 @@ int flash_selftest(void)
 
 int flash_read(uint32_t off, void *dst, uint32_t len)
 {
-    if (off + len > FLASH_TOTAL_SIZE) return -1;
+    if (!flash_range_valid(off, len)) return -1;
+    if (!len) return 0;
     memcpy(dst, FLASH_PTR(off), len);
     return 0;
 }
@@ -125,6 +132,8 @@ int flash_erase_sector(uint32_t off)
 
 int flash_erase_range(uint32_t off, uint32_t len)
 {
+    if (!s_ready || !flash_range_valid(off, len) ||
+        ((off | len) & (FLASH_SECTOR_SIZE - 1u))) return -1;
     for (uint32_t a = off; a < off + len; a += FLASH_SECTOR_SIZE)
         if (flash_erase_sector(a)) return -1;
     return 0;
@@ -134,6 +143,7 @@ int flash_program(uint32_t off, const void *src, uint32_t len)
 {
     const uint8_t *p = (const uint8_t *)src;
     if (!s_ready) return -1;
+    if (!flash_range_valid(off, len)) return -2;
     if ((off | len) & (FLASH_PAGE_SIZE - 1u)) {
         /* Page-crossing writes are the classic way to corrupt a database bank;
          * refuse them instead of silently splitting. */
@@ -165,11 +175,13 @@ int flash_program(uint32_t off, const void *src, uint32_t len)
 
 int flash_verify(uint32_t off, const void *src, uint32_t len)
 {
+    if (!flash_range_valid(off, len)) return -1;
+    if (!len) return 0;
     return memcmp(FLASH_PTR(off), src, len) ? -1 : 0;
 }
 
 uint32_t flash_crc32(uint32_t off, uint32_t len)
 {
-    if (off + len > FLASH_TOTAL_SIZE) return 0;
+    if (!flash_range_valid(off, len) || !len) return 0;
     return crc32_ieee(FLASH_PTR(off), len, 0);
 }
