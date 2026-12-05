@@ -75,6 +75,7 @@ dist/*
 !dist/.gitkeep
 ali_m3510c_fw/dist/*
 !ali_m3510c_fw/dist/ali_m3510c_fw.bin
+!ali_m3510c_fw/dist/FIRMWARE.BIN
 !ali_m3510c_fw/dist/ali_m3510c_fw_local.zip
 !ali_m3510c_fw/dist/README.txt
 

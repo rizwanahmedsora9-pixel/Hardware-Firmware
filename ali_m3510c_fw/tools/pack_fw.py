@@ -114,6 +114,21 @@ def show_layout(image: bytes) -> str:
     return "\n".join(lines)
 
 
+def image_build_date(payload: bytes) -> int:
+    """Recover YYYYMMDD from FW_BUILD_DATE="YYYY-MM-DD" if the image holds it.
+
+    The build embeds its own date in a string literal, so the upgrade header can
+    describe the image instead of the day someone happened to pack it. Returns
+    the historic default when the string is absent (older builds).
+    """
+    import re
+    for hit in re.finditer(rb"(\d{4})-(\d{2})-(\d{2})", payload):
+        y, mo, d = (int(g) for g in hit.groups())
+        if 2000 <= y <= 2100 and 1 <= mo <= 12 and 1 <= d <= 31:
+            return y * 10000 + mo * 100 + d
+    return 20261204
+
+
 def ota_file(payload: bytes, version: int, build_date: int) -> bytes:
     """Header layout must match `ota_header_t` in app/usb_ota_upgrade.h:
 
@@ -210,7 +225,10 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--out", default="build/full_4mb_flash.bin")
     ap.add_argument("--ota", default=None, help="also write an OTA container to this path")
     ap.add_argument("--version", type=int, default=1)
-    ap.add_argument("--build-date", type=int, default=20261204)
+    ap.add_argument("--build-date", type=int, default=None,
+                    help="YYYYMMDD stamped into the OTA header; defaults to "
+                         "FW_BUILD_DATE from the image when the build recorded "
+                         "one, so an upgrade file describes the build it carries")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args(argv)
 
@@ -238,7 +256,7 @@ def main(argv: list[str]) -> int:
               f"sha256 {hashlib.sha256(maincode).hexdigest()[:16]}...")
 
         if args.ota:
-            blob = ota_file(maincode, args.version, args.build_date)
+            blob = ota_file(maincode, args.version, args.build_date or image_build_date(maincode))
             Path(args.ota).write_bytes(blob)
             print(f"wrote {args.ota} ({len(blob)} bytes, OTA header v{args.version})")
     except PackError as exc:

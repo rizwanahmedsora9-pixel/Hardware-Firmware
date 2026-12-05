@@ -52,7 +52,7 @@ HOST_TESTS := db demux ir si int64 libc usb sat2ip osd menu
 # Full UI stack (everything except main.c) for graphics + menu engine host tests.
 UI_SRCS := $(filter-out main.c,$(SRCS))
 
-.PHONY: all llvm llvm-4mb verify sim sim-check flash ota check test preview font flags clean
+.PHONY: all llvm llvm-4mb verify sim sim-check flash ota ota-llvm ota-check check test preview font flags clean
 
 all: $(TARGET).bin
 
@@ -110,6 +110,22 @@ flash: $(TARGET).bin
 ota: $(TARGET).bin
 	python3 tools/pack_fw.py --elf-bin $(TARGET).bin --out $(BUILD)/full_4mb_flash.bin \
 	  --ota $(BUILD)/FIRMWARE.BIN --version 1
+
+# Same container, built from the LLVM image, so the upgrade file can be produced
+# on a machine with no mipsel toolchain (that is how the released one was made).
+ota-llvm:
+	@test -f $(BUILD)/llvm/ali_m3510c_fw.bin || { \
+	  echo "error: build/llvm/ali_m3510c_fw.bin missing — run ./tools/build_llvm.sh first."; exit 1; }
+	python3 tools/pack_fw.py --elf-bin $(BUILD)/llvm/ali_m3510c_fw.bin \
+	  --out $(BUILD)/full_4mb_flash.bin --ota $(BUILD)/FIRMWARE.BIN --version 1
+
+# Does the file we actually ship pass the firmware's own validator? Every other
+# test builds a container in RAM, which only proves the code agrees with itself.
+# Skips cleanly when the artefacts are not checked out (dist/ is release-only).
+ota-check: $(BUILD)/test_ota_file
+	@if [ -f dist/FIRMWARE.BIN ] && [ -f dist/ali_m3510c_fw.bin ]; then \
+	  $(BUILD)/test_ota_file dist/FIRMWARE.BIN dist/ali_m3510c_fw.bin; \
+	else echo "ota-check: dist/ artefacts not present, skipping"; fi
 
 # ---- host verification ------------------------------------------------------
 
