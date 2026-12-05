@@ -83,6 +83,13 @@
   .remote .row3 { grid-column: span 3; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .remote .digits { grid-column: span 3; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
   .remote button.hit { background: #1d4d3f; border-color: #2c7a63; }
+  .remote .verified { border-color: #2c7a63; }
+
+  .ledpanel { display: flex; align-items: center; gap: 14px; background: #07090c;
+    border: 1px solid #232a34; border-radius: 6px; padding: 8px 12px; }
+  .ledpanel svg { width: 168px; height: 48px; }
+  .ledmeta { font-size: 11px; color: var(--dim); line-height: 1.5; }
+  .ledmeta b { color: var(--warn); letter-spacing: .12em; }
 
   footer { padding: 8px 16px 14px; color: var(--dim); font-size: 11px;
     border-top: 1px solid var(--line); }
@@ -96,7 +103,7 @@
 <body>
 <header>
   <h1>ALi M3510C — DVB-S2 receiver firmware</h1>
-  <span class="sub">MIPS32r2 · little-endian · 54 KB image · no vendor code</span>
+  <span class="sub" id="imgsub">MIPS32r2 · little-endian · no vendor code</span>
   <span class="spacer"></span>
   <span class="pill" id="state">loading</span>
 </header>
@@ -109,7 +116,7 @@
       <button id="step">Step 2M</button>
       <button id="reset">Reset</button>
       <button id="shot">Save PNG</button>
-      <span class="sub" style="align-self:center;color:var(--dim)" id="speedlabel">4M insn/frame</span>
+      <span class="sub" style="align-self:center;color:var(--dim)" id="speedlabel">8M insn/frame</span>
     </div>
   </div>
 
@@ -120,39 +127,53 @@
     </div>
 
     <div class="card">
-      <h2>Remote (NEC, F1F2 handset)</h2>
+      <h2>Front panel — CH455 @ 0xB8070004</h2>
+      <div class="ledpanel">
+        <svg id="ledsvg" viewBox="0 0 168 48" aria-label="4-digit 7-segment LED"></svg>
+        <div class="ledmeta">text <b id="ledtext">----</b><br><span id="ledseg">40 40 40 40</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Remote — scancode FIFO @ 0xB8080004/8</h2>
       <div class="remote">
-        <button data-key="45">POWER</button>
-        <button data-key="46">MENU</button>
-        <button data-key="47">EXIT</button>
+        <button data-key="46" title="unverified scancode">POWER</button>
+        <button data-key="09" class="verified" title="verified 0x09">MENU</button>
+        <button data-key="45" class="verified" title="verified 0x45">EXIT</button>
         <div class="row3">
-          <button data-key="1e">SAT</button>
-          <button data-key="40">▲</button>
-          <button data-key="43">INFO</button>
+          <button data-key="1f" title="unverified">SAT</button>
+          <button data-key="40" class="verified" title="verified 0x40">&#9650;</button>
+          <button data-key="18" title="unverified">INFO</button>
         </div>
         <div class="row3">
-          <button data-key="07">◀</button>
-          <button data-key="44">OK</button>
-          <button data-key="06">▶</button>
+          <button data-key="15" title="unverified">&#9664;</button>
+          <button data-key="44" class="verified" title="verified 0x44">OK</button>
+          <button data-key="1c" title="unverified">&#9654;</button>
         </div>
         <div class="row3">
-          <button data-key="1c">VOL −</button>
-          <button data-key="41">▼</button>
-          <button data-key="15">VOL +</button>
+          <button data-key="43" title="unverified">VOL &minus;</button>
+          <button data-key="19" class="verified" title="verified 0x19">&#9660;</button>
+          <button data-key="42" title="unverified">VOL +</button>
+        </div>
+        <div class="row3">
+          <button data-key="1e" title="unverified">CH &minus;</button>
+          <button data-key="04" title="unverified">LIST</button>
+          <button data-key="1a" title="unverified">CH +</button>
         </div>
         <div class="digits">
           <button data-key="16">0</button>
           <button data-key="17">1</button>
-          <button data-key="18">2</button>
-          <button data-key="19">3</button>
-          <button data-key="1a">4</button>
-          <button data-key="1b">5</button>
+          <button data-key="14">2</button>
+          <button data-key="1d">3</button>
+          <button data-key="12">4</button>
+          <button data-key="13">5</button>
           <button data-key="3e">6</button>
-          <button data-key="1f">7</button>
+          <button data-key="11">7</button>
           <button data-key="20">8</button>
           <button data-key="21">9</button>
         </div>
       </div>
+      <div class="sub" style="margin-top:6px;font-size:10.5px">Green outline = spec-verified scancode; others are hypotheses.</div>
     </div>
 
     <div class="card">
@@ -165,7 +186,7 @@
         <dt>MMIO</dt><dd id="mmio">0</dd>
         <dt>emulation speed</dt><dd id="mips">—</dd>
       </dl>
-      <input type="range" id="speed" min="1" max="24" value="4" step="1">
+      <input type="range" id="speed" min="1" max="24" value="8" step="1">
     </div>
   </div>
 </main>

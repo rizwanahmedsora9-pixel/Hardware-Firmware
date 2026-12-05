@@ -47,7 +47,10 @@ LIB_SRCS := os/libc_min.c os/osal.c os/int64_math.c drivers/hal_ali3510c.c \
             drivers/hal_flash.c drivers/hal_demux.c drivers/driver_ir.c app/flash_db.c \
             app/si_parser.c app/epg_eit.c app/usb_db_backup.c \
             app/usb_ota_upgrade.c net/net_lwip_glue.c net/sat2ip_server.c
-HOST_TESTS := db demux ir si int64 libc usb sat2ip
+HOST_TESTS := db demux ir si int64 libc usb sat2ip osd menu
+
+# Full UI stack (everything except main.c) for graphics + menu engine host tests.
+UI_SRCS := $(filter-out main.c,$(SRCS))
 
 .PHONY: all llvm llvm-4mb verify sim sim-check flash ota check test preview font flags clean
 
@@ -75,7 +78,10 @@ sim:
 
 sim-check:
 	@test -f build/llvm/ali_m3510c_fw.bin || ./tools/build_llvm.sh
-	node sim/run.mjs --quiet --keys 46 --png build/sim-screen.png
+	node sim/run.mjs --quiet --keys "" --expect-led "----" --png build/sim-empty.png
+	node sim/run.mjs --quiet --keys 09 --expect-led "MENU" --png build/sim-screen.png
+	node sim/run.mjs --quiet --keys 09,19,40,44,45,45 --expect-led "----" --png build/sim-install.png
+	@echo "sim-check: boot, no-channel LED, MENU overlay, sub-menu + EXIT back to TV all passed"
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -126,17 +132,22 @@ test: $(addprefix $(BUILD)/test_,$(HOST_TESTS))
 	@for t in $(HOST_TESTS); do echo "== $$t"; $(BUILD)/test_$$t || exit 1; done
 	@echo "test: all host tests passed"
 
+$(BUILD)/test_osd $(BUILD)/test_menu: $(BUILD)/test_%: tests/host_test_%.c $(UI_SRCS)
+	@mkdir -p $(BUILD)
+	gcc $(HOST_C) $^ -o $@
+
 $(BUILD)/test_%: tests/host_test_%.c $(LIB_SRCS)
 	@mkdir -p $(BUILD)
 	gcc $(HOST_C) $^ -o $@
 
 preview: $(BUILD)/osd_preview
-	$(BUILD)/osd_preview $(BUILD)/osd_preview.pgm
-	@convert $(BUILD)/osd_preview.pgm $(BUILD)/osd_preview.png 2>/dev/null \
-	  && echo "wrote $(BUILD)/osd_preview.png" || echo "wrote $(BUILD)/osd_preview.pgm"
+	$(BUILD)/osd_preview $(BUILD)/preview
+	@for f in $(BUILD)/preview-*.pgm; do \
+	  convert "$$f" "$${f%.pgm}.png" 2>/dev/null || true; \
+	done
+	@echo "wrote $(BUILD)/preview-*.pgm (and .png when ImageMagick is present)"
 
-$(BUILD)/osd_preview: tests/host_osd_preview.c drivers/hal_osd.c drivers/hal_ali3510c.c \
-                      os/libc_min.c os/osal.c
+$(BUILD)/osd_preview: tests/host_osd_preview.c $(UI_SRCS)
 	@mkdir -p $(BUILD)
 	gcc $(HOST_C) $^ -o $@
 

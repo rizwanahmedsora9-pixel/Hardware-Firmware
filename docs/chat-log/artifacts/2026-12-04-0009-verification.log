@@ -1,0 +1,151 @@
+# Verification run — 2026-12-04 (session arena/6b269989-hardware-firmware)
+
+## make check && make test
+check: all sources clean
+check: no libc headers in target sources
+check: tools compile
+selftest: PASS (0 failure(s))
+== db
+[flash] host RAM backend (4096 KiB emulated)
+[db] no valid bank, loading factory defaults
+[db] saved to A seq 2
+[db] bank A seq 2: 3 sats, 0 tps, 0 channels
+[db] saved to B seq 3
+[db] bank B seq 3: 3 sats, 1 tps, 1 channels
+[db] bank B seq 3: 3 sats, 1 tps, 1 channels
+[db] bank A seq 2: 3 sats, 0 tps, 0 channels
+PASS: 0 failure(s), sizeof(db) = 43138 bytes
+== demux
+PASS: 0 failure(s), 6 packets seen, 2 dropped
+== ir
+PASS: 0 failure(s), ok=6 bad=3
+== si
+PASS: 0 failure(s)
+== int64
+PASS: 0 failure(s)
+== libc
+PASS: 0 failure(s)
+== usb
+[flash] host RAM backend (4096 KiB emulated)
+[db] no valid bank, loading factory defaults
+[db] saved to A seq 2
+[usb] exported 43170 bytes to USERDB.BIN
+[usb] exported 43170 bytes to USERDB.BIN
+[db] saved to B seq 4
+[ota] CRC mismatch: file 0x65C33C8B computed 0x06C0D581
+[ota] maincode written: 8192 bytes at 0x020000
+[ota] image 3670017 bytes does not fit maincode (3670016)
+PASS: 0 failure(s)
+== sat2ip
+[net] stack bound, link up
+[sat2ip] serving frontend 1 on 192.168.1.50 (SSDP 10, RTSP 20)
+PASS: 0 failure(s)
+== osd
+[osd] 720x576 ARGB1555 fb uncached 0xA1C00000 dma 0x113710C0
+PASS: 0 failure(s)
+== menu
+[osd] 720x576 ARGB1555 fb uncached 0xA1C00000 dma 0x1567C0C0
+[osd] 720x576 ARGB1555 fb uncached 0xA1C00000 dma 0x1567C0C0
+[scan] no transponders stored for Paksat 1R
+[osd] 720x576 ARGB1555 fb uncached 0xA1C00000 dma 0x1567C0C0
+[pin] parental lock disabled (0000)
+[osd] 720x576 ARGB1555 fb uncached 0xA1C00000 dma 0x1567C0C0
+PASS: 0 failure(s)
+test: all host tests passed
+
+## make llvm && make verify
+./tools/build_llvm.sh
+toolchain : zig cc (clang version 22.1.8)
+target    : mipsel-freestanding (mips32r2, o32, soft-float)
+build date: 2026-12-04
+compiled  : 28 objects, zero warnings
+linked    : build/llvm/ali_m3510c_fw.elf   (map: build/llvm/fw.map)
+  .text              0x80000200   134496 bytes
+  .rodata            0x80020F60    19592 bytes
+  .data              0x80025BF0       94 bytes
+  .bss               0x80025C50   163936 bytes
+  .dma_buffers       0x81C00000   894976 bytes
+  sections in image: 183435 bytes
+image     : 154190 bytes (4.2% of 3568 KiB partition used)
+  · symbols: fully resolved (1088 entries)
+  · _bss 0x80025C50..0x8004DCB0 (40984 words, zeroed by _start)
+  · first insn: mtc0 $zero, $t4, 0
+  · 1399 jal, 0 fp insns
+  · loadable image 154190 bytes (4% of the maincode partition)
+  ✓ ali_m3510c_fw.elf: entry, layout, codegen and fit all as specified
+python3 tools/verify_image.py build/llvm/ali_m3510c_fw.elf
+  · symbols: fully resolved (1088 entries)
+  · _bss 0x80025C50..0x8004DCB0 (40984 words, zeroed by _start)
+  · first insn: mtc0 $zero, $t4, 0
+  · 1399 jal, 0 fp insns
+  · loadable image 154190 bytes (4% of the maincode partition)
+  ✓ ali_m3510c_fw.elf: entry, layout, codegen and fit all as specified
+
+## make sim-check
+node sim/run.mjs --quiet --keys "" --expect-led "----" --png build/sim-empty.png
+node sim/run.mjs --quiet --keys 09 --expect-led "MENU" --png build/sim-screen.png
+node sim/run.mjs --quiet --keys 09,19,40,44,45,45 --expect-led "----" --png build/sim-install.png
+sim-check: boot, no-channel LED, MENU overlay, sub-menu + EXIT back to TV all passed
+
+## NEC GPIO fallback path (EXTRA_CFLAGS="-DIR_DEFAULT_BACKEND=2")
+[soc] chip id 0x3510 rev 0  straps 0x03000180  cpu 594 MHz
+
+=== AMS NETWORKS DVB-S2 receiver, firmware 1.1.0 (2026-12-04) ===
+build: freestanding C99, MIPS32r2 LE, no libc, no heap
+
+[init] front-led      queued (MMIO mailbox, no ACK)
+[osd] 720x576 ARGB1555 fb uncached 0xA1C00000 dma 0x01C00000
+[init] display        ok
+[flash] JEDEC 0x00EF4016, 4096 KiB
+[init] flash          ok
+[db] no valid bank, loading factory defaults
+[init] database       ok
+[init] remote         ok
+[init] tuner          ok
+[init] diseqc         ok
+[init] demux          ok
+[init] decoder        ok
+[init] network        FAILED (continuing)
+[init] sat2ip         ok
+[boot] init complete, no channels - awaiting MENU / scan
+
+──────────────────────────────────────────────────────────────────────
+boot: application reached its task loop after 70M instructions, firmware time 10494 ms, LED "----"
+[key] scancode 0x09 -> MENU
+key 0x09: consumed, 14M insns, OSD frames 10 -> 11, LED "MENU"
+[key] scancode 0x19 -> DOWN
+key 0x19: consumed, 14M insns, OSD frames 11 -> 12, LED "MENU"
+[key] scancode 0x45 -> EXIT
+key 0x45: consumed, 7M insns, OSD frames 12 -> 13, LED "----"
+
+──────────────────────────────────────────────────────────────────────
+instructions   105,339,264
+OSD frames     13, 117638 of 414720 pixels opaque -> build/sim-nec.png
+front LED      "----"  (segments 40 40 40 40, 21 writes)
+LED history    "    " -> "b   " -> "b0  " -> "b00 " -> "b00t" -> "-00t" -> "--0t" -> "---t" -> "----" -> "M---" -> "ME--" -> "MEN-" -> "MENU" -> "-ENU" -> "--NU" -> "---U" -> "----"
+UART bytes     783
+MMIO           90375 reads, 850 writes
+
+## Restore default MMIO build
+toolchain : zig cc (clang version 22.1.8)
+target    : mipsel-freestanding (mips32r2, o32, soft-float)
+build date: 2026-12-04
+compiled  : 28 objects, zero warnings
+linked    : build/llvm/ali_m3510c_fw.elf   (map: build/llvm/fw.map)
+  .text              0x80000200   134496 bytes
+  .rodata            0x80020F60    19592 bytes
+  .data              0x80025BF0       94 bytes
+  .bss               0x80025C50   163936 bytes
+  .dma_buffers       0x81C00000   894976 bytes
+  sections in image: 183435 bytes
+image     : 154190 bytes (4.2% of 3568 KiB partition used)
+  · symbols: fully resolved (1088 entries)
+  · _bss 0x80025C50..0x8004DCB0 (40984 words, zeroed by _start)
+  · first insn: mtc0 $zero, $t4, 0
+  · 1399 jal, 0 fp insns
+  · loadable image 154190 bytes (4% of the maincode partition)
+  ✓ ali_m3510c_fw.elf: entry, layout, codegen and fit all as specified
+node sim/run.mjs --quiet --keys "" --expect-led "----" --png build/sim-empty.png
+node sim/run.mjs --quiet --keys 09 --expect-led "MENU" --png build/sim-screen.png
+node sim/run.mjs --quiet --keys 09,19,40,44,45,45 --expect-led "----" --png build/sim-install.png
+sim-check: boot, no-channel LED, MENU overlay, sub-menu + EXIT back to TV all passed

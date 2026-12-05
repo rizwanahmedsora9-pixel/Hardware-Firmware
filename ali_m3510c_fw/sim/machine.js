@@ -17,7 +17,7 @@ export const FLASH_BASE = 0xafc00000;
 export const FLASH_SIZE = 4 * 1024 * 1024;
 
 const SOC_BASE = 0xb8000000;
-const SOC_BLOCK = 0x40000;      /* 0xb8000000..0xb803ffff: the IR block sits at 0x2e000 */
+const SOC_BLOCK = 0x100000;     /* 0xb8000000..0xb80fffff: covers 0xB807xxxx & 0xB808xxxx */
 
 /* Register offsets, from the firmware headers (see docs/BRINGUP.md §2 for how
  * confident each one is — the model mirrors the code, not the silicon). */
@@ -30,12 +30,17 @@ const R_UART_STAT = 0x18304;
 const R_OSD_ENABLE = 0x5000;
 const R_OSD_FB_ADDR = 0x5004;
 const R_OSD_STRIDE = 0x5008;
-const R_IR_DATA = 0x2e004;
+const R_IR_DATA = 0x2e004;      // NEC GPIO fallback pin (bit 7)
 const R_IR_DIR = 0x2e000;
 const R_SPI_CFG = 0x098;
 const R_SPI_ADDR = 0x09c;
 const R_SPI_DATA = 0x0a0;
 const R_SPI_STATUS = 0x0a4;
+const R_CH455_CTRL = 0x70000;   // CH455 mailbox control (UNVERIFIED on silicon)
+const R_CH455_DATA = 0x70004;   // CH455 mailbox: (cmd << 8) | data  [spec addr]
+const R_CH455_STAT = 0x70008;   // CH455 mailbox status: 0 = idle
+const R_IR_STATUS = 0x80004;    // bit0 = scancode ready           [spec addr]
+const R_IR_SCANCODE = 0x80008;  // read pops one scancode          [spec addr]
 
 const CHIP_ID = 0x3510;          // the id the bootloader probes for; UNVERIFIED
 
@@ -56,6 +61,7 @@ export class Machine {
 
         this.osdFrames = 0;
         this.osdDirty = false;
+        this.onFrame = null;             // (frameIndex) => void, after osd_commit()
         this.fbAddr = 0x81c00000;
 
         this.unknown = new Map();        // address -> count, for the UI
@@ -65,10 +71,19 @@ export class Machine {
         /* SPI NOR state: enough of a W25Q32 for the driver in hal_flash.c. */
         this.spi = { data: 0, addr: 0, pp: -1 };
 
-        /* IR receiver. The line idles high; a queued NEC frame drives it low for
-         * marks. One sample = 50 us, which is exactly the step ir_poll() uses. */
-        this.ir = { level: 1, queue: [], pos: 0, holdSamples: 0, decoder: opts.onIr };
+        /* IR receiver: hardware scancode FIFO at 0xB8080004/8 (primary path) plus
+         * the NEC GPIO waveform generator for the fallback decoder. */
+        this.ir = { level: 1, queue: [], pos: 0, holdSamples: 0, decoder: opts.onIr, fifo: [] };
         this.irIdleBit = 1;              // what an idle (no remote) line reads as
+        this.lastIrCmd = -1;
+        this.irKeysQueued = 0;
+
+        /* CH455 4-digit 7-segment LED front panel behind 0xB8070004. */
+        this.ch455 = {
+            enabled: 0, sleep: 0, mode7seg: 0, intensity: 0,
+            digits: [0, 0, 0, 0],        // DIG0..DIG3 raw segment masks
+            writes: 0, history: [],
+        };
     }
 
     /* --- image loading ------------------------------------------------- */
@@ -212,6 +227,12 @@ export class Machine {
         case R_SPI_STATUS: return 0;                     /* never busy, never WIP */
         case R_SPI_DATA: return this.spi.data | 0;
         case R_IR_DATA: return this.sampleIr() << 7;
+        case R_IR_STATUS:
+            return this.ir.fifo.length ? 0x01 : 0x00;
+        case R_IR_SCANCODE:
+            return this.ir.fifo.length ? this.ir.fifo.shift() : 0;
+        case R_CH455_STAT: return 0;     /* mailbox always idle */
+        case R_CH455_DATA: return this.regs[off >>> 2];
         case R_OSD_ENABLE: return this.regs[off >>> 2];
         default: return this.regs[off >>> 2];
         }
@@ -227,7 +248,11 @@ export class Machine {
 
         case R_OSD_ENABLE:
             this.regs[off >>> 2] = v;
-            if (v & 1) { this.osdFrames++; this.osdDirty = true; }
+            if (v & 1) {
+                this.osdFrames++;
+                this.osdDirty = true;
+                if (this.onFrame) this.onFrame(this.osdFrames);
+            }
             return;
 
         case R_OSD_FB_ADDR:
@@ -257,6 +282,15 @@ export class Machine {
             this.regs[off >>> 2] = v;
             this.spi.addr = v >>> 0;
             if ((v >>> 24) !== 0x02) this.spi.pp = -1;
+            return;
+
+        case R_CH455_DATA:
+            this.regs[off >>> 2] = v;
+            this.ch455Command((v >>> 8) & 0xff, v & 0xff);
+            return;
+
+        case R_CH455_CTRL:
+            this.regs[off >>> 2] = v;
             return;
 
         case R_IR_DIR:
@@ -318,7 +352,64 @@ export class Machine {
         }
     }
 
-    /* --- IR: an NEC frame generator -------------------------------------- */
+    /* --- CH455 front-panel LED (WCH CH455DS1 v1C) ------------------------ */
+
+    ch455Command(cmd, data) {
+        const c = this.ch455;
+        c.writes++;
+        if (cmd === 0x48) {
+            c.enabled = data & 1;
+            c.sleep = (data >>> 2) & 1;
+            c.mode7seg = (data >>> 3) & 1;
+            c.intensity = (data >>> 4) & 7;
+        } else if (cmd >= 0x68 && cmd <= 0x6e && (cmd & 1) === 0 && cmd !== 0x70) {
+            const dig = (cmd - 0x68) >>> 1;
+            if (dig >= 0 && dig < 4) {
+                /* In 7SEG mode CH455 shifts G..A onto SEG7..1 (datasheet §5). */
+                c.digits[dig] = c.mode7seg ? ((data & 0x7f) << 1) & 0xff : (data & 0xff);
+            }
+        }
+        const txt = this.ledText();
+        if (!c.history.length || c.history[c.history.length - 1] !== txt) {
+            c.history.push(txt);
+            if (c.history.length > 64) c.history.shift();
+        }
+    }
+
+    /** Segment mask of visible digit `i` from left (0) to right (3). Blank when asleep. */
+    ledSegments() {
+        const c = this.ch455;
+        if (!c.enabled || c.sleep) return [0, 0, 0, 0];
+        /* CH455_LEFTMOST_DIG = 3 in driver_ch455.c: DIG3 is on the left. */
+        return [c.digits[3], c.digits[2], c.digits[1], c.digits[0]];
+    }
+
+    /** Best-effort ASCII decode of the four 7-segment masks (mirrors driver table). */
+    ledText() {
+        const seg = this.ledSegments();
+        const table = [
+            [0x3f, '0'], [0x06, '1'], [0x5b, '2'], [0x4f, '3'], [0x66, '4'],
+            [0x6d, '5'], [0x7d, '6'], [0x07, '7'], [0x7f, '8'], [0x6f, '9'],
+            [0x77, 'A'], [0x7c, 'b'], [0x39, 'C'], [0x5e, 'd'], [0x79, 'E'],
+            [0x71, 'F'], [0x76, 'H'], [0x38, 'L'], [0x37, 'M'], [0x36, 'N'],
+            [0x3f, 'O'], [0x73, 'P'], [0x50, 'r'], [0x6d, 'S'], [0x78, 't'],
+            [0x3e, 'U'], [0x40, '-'], [0x00, ' '],
+        ];
+        return seg.map((m) => {
+            const hit = table.find(([mask]) => mask === (m & 0x7f));
+            return hit ? hit[1] : '?';
+        }).join('');
+    }
+
+    /* --- IR: scancode FIFO + NEC frame generator -------------------------- */
+
+    /** Inject a decoded key scancode into the hardware FIFO at 0xB8080004/8. */
+    queueKey(cmd) {
+        if (this.ir.fifo.length >= 16) this.ir.fifo.shift();
+        this.ir.fifo.push(cmd & 0xff);
+        this.lastIrCmd = cmd & 0xff;
+        this.irKeysQueued++;
+    }
     /* Encodes the 68 ms NEC frame the way the wire carries it, as a list of
      * (level, samples) runs at 50 us per sample — the driver's own sampling rate,
      * so what it measures is what was sent. */

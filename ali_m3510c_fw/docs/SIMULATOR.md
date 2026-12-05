@@ -19,15 +19,19 @@ engine enable bit — inside an emulator, from the real binary.
 
 **Runs:** `build/llvm/ali_m3510c_fw.bin` and nothing else. There is no vendor
 firmware, no bootloader, no flash dump and no host-side shortcut: the page loads
-the same 55 KB flat image that goes to the flasher and starts executing at
+the same ~150 KiB flat image that goes to the flasher and starts executing at
 `0x80000200`, in `boot/crt0.S`, with 32 MiB of DRAM and 4 MiB of erased SPI NOR.
 
 **Modelled:** the CPU (integer MIPS32r2, delay slots, CP0 Count), DRAM, the KSEG0
 and KSEG1 aliases, the UART (`0xB8018300`), the SPI flash controller its driver
-actually speaks to, the OSD control registers, the IR input pin, and the
-watchdog/SoC-identity registers the boot log reads.
+actually speaks to, the OSD control registers (`0xB8005000`) and uncached
+framebuffer (`0xA1C00000`), the CH455 front-panel LED mailbox (`0xB8070004`,
+rendered as a live 4-digit 7-segment SVG in the page), the IR scancode FIFO
+(`0xB8080004` status / `0xB8080008` read-to-pop scancode), the NEC IR GPIO input
+pin (`0xB802E004` bit 7), and the watchdog/SoC-identity registers the boot log
+reads. The SoC MMIO window spans `0xB8000000..0xB80FFFFF` (1 MiB).
 
-**Not modelled:** the demodulator, demux, video decoder, I²C encoder, Ethernet and
+**Not modelled:** the demodulator, demux, video decoder, Ethernet and
 USB. Those appear in the log as `FAILED (continuing)`, which is the honest answer —
 the firmware is written to boot without them, and here they genuinely are not
 there. Nothing fancier is pretended: a register the firmware touches that the model
@@ -59,14 +63,38 @@ clock it is polling moves.
 
 ## The remote
 
-Buttons send NEC frames: 9 ms lead mark, 4.5 ms space, 32 bits LSB-first, address
-and command each followed by their complement. The waveform is driven onto the
-emulated IR pin as `(level, 50 µs)` runs, which is exactly the sampling rate
-`ir_poll()` uses, so the driver's own decoder — tolerance 25 %, complement check,
-repeat handling — turns it into a key. Nothing bypasses it: if the decoder
-rejected the frame, the menu would not move.
+By default buttons push the key's scancode into the hardware FIFO at
+`0xB8080004/8`; `ir_poll()` reads status bit 0 and pops the scancode, exactly as
+on the target. The five spec-verified scancodes are outlined in green in the UI:
+`0x09` MENU, `0x40` UP, `0x19` DOWN, `0x44` OK, `0x45` EXIT. Every other button
+uses a starting-hypothesis scancode from `drivers/driver_ir.c`.
 
-Keyboard: arrows, Enter, Escape, digits, `m` for menu.
+The NEC waveform generator (`machine.queueNecFrame()`: 9 ms lead mark, 4.5 ms
+space, 32 bits LSB-first with complements, sampled at 50 µs) is still available
+for boards built with `EXTRA_CFLAGS="-DIR_DEFAULT_BACKEND=2"`; headless runs pass
+`--nec` to exercise that decoder end to end.
+
+Keyboard: arrows, Enter = OK, Escape/Backspace = EXIT, digits, `m`/Space = MENU.
+
+## Headless smoke test (`make sim-check`)
+
+`make sim-check` runs three boots and checks both OSD frame commits and the CH455
+front-panel LED at each stage:
+
+1. `--keys "" --expect-led "----"` — Stage 1 boot splash → Stage 2 empty-box
+   `"No Signal / No Program Found"` card with LED `"----"`.
+2. `--keys 09 --expect-led "MENU"` — Stage 3 Main Menu overlay with LED `"MENU"`.
+3. `--keys 09,19,40,44,45,45 --expect-led "----"` — Stage 4 Installation open,
+   EXIT back to Main Menu, EXIT back to TV.
+
+Useful `sim/run.mjs` flags:
+- `--shot-dir build/shots` — save a PNG after boot and after every key.
+- `--splash-png build/splash.png [--splash-frame 7]` — capture a mid-boot Stage 1 frame.
+- `--expect-led TEXT` — exit 5 unless the CH455 segments decode to `TEXT`.
+- `--post-insns N` — run N extra instructions after the last key, then finish the
+  in-flight redraw before saving (used to capture a mid-sweep blind scan).
+- `--nec` — inject NEC GPIO waveforms instead of MMIO FIFO entries.
+- Exit 4 means an injected key was never consumed by the firmware's `task_ir`.
 
 ## What it has already caught
 
@@ -96,6 +124,6 @@ will be wrong in both places and look perfectly fine here. The bench checklist i
 §4 is unchanged and still what decides.
 
 The second limit is the CPU: it implements what the image contains, verified by
-disassembling the linked ELF (457 `jal`, zero floating-point instructions). A new
+disassembling the linked ELF (1391 `jal`, zero floating-point instructions). A new
 C construct that emits an instruction the decoder does not know will stop the
 simulator with a message, not misbehave.

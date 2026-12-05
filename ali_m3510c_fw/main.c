@@ -1,13 +1,27 @@
-/* ALi M3510C DVB-S2 receiver — application entry point.
+/* main.c — AMS NETWORKS DVB-S2 receiver firmware entry point and event loop.
  *
- * Boot order matters: console first (so a crash is visible), then flash and the
- * database (a corrupt database must not stop the box from starting), then the
- * display, then the tuner. Every optional block is allowed to fail: a unit with
- * no Wi-Fi adapter or a dead encoder still boots to a usable menu.
+ * Target: ALi M3510C (MIPS32 24KEc, little-endian, bare-metal, no libc, no heap).
+ *   text base      : 0x80000200 (boot/crt0.S + linker.ld)
+ *   OSD framebuffer: 0xA1C00000 uncached KSEG1 alias of physical 0x01C00000,
+ *                    720x576 ARGB1555 (2 bytes/pixel)
+ *   front-panel LED: CH455 at 0xB8070004
+ *   IR remote      : 0xB8080004 (status) / 0xB8080008 (scancode)
  *
- * After init the box runs six cooperative tasks through osal. Nothing blocks for
- * longer than a transponder lock attempt, so the remote stays responsive and the
- * OSD keeps redrawing during a scan.
+ * Boot & UI state-machine flow:
+ *   Stage 1  BOOT SPLASH   : SoC/console/clock -> CH455 "BOOT" -> immediate
+ *                            "AMS NETWORKS" splash + progress bar while each
+ *                            hardware block initialises -> clear OSD.
+ *   Stage 2  LIVE TV       : empty DB -> "No Signal / No Program Found" banner,
+ *                            LED "----"; populated DB -> tune last channel.
+ *   Stage 3  MAIN MENU     : MENU (0x09) opens the 4-item graphical overlay
+ *                            (Installation, Setup Channel, Network Tools, USB),
+ *                            LED "MENU"; UP (0x40) / DOWN (0x19) / OK (0x44).
+ *   Stage 4  SUB-SCREENS   : OK pushes the selected screen; EXIT (0x45) pops
+ *                            back one level, restoring parent cursor, down to TV.
+ *
+ * Concurrency model: cooperative tasks via osal (ir 20 ms, demux 10 ms,
+ * ui 40 ms, health 1000 ms). Scans, Wi-Fi DHCP waits and ping probes advance
+ * inside menu_tick(), never in blocking UI loops.
  */
 #include <stdint.h>
 #include <stddef.h>
@@ -15,6 +29,7 @@
 #include "drivers/hal_ali3510c.h"
 #include "drivers/hal_flash.h"
 #include "drivers/hal_osd.h"
+#include "drivers/osd_graphics.h"
 #include "drivers/hal_tuner.h"
 #include "drivers/hal_diseqc.h"
 #include "drivers/hal_demux.h"
@@ -31,7 +46,7 @@
 #include "app/parental_lock.h"
 #include "app/usb_db_backup.h"
 #include "app/usb_ota_upgrade.h"
-#include "app/wifi_setup_ui.h"
+#include "app/menu_engine.h"
 
 #include "net/net_lwip_glue.h"
 #include "net/sat2ip_server.h"
@@ -39,75 +54,34 @@
 #include "os/libc_min.h"
 #include "os/osal.h"
 
-#define FW_VERSION          "1.0.0"
+#define FW_VERSION          "1.1.0"
 
-/* Build date comes from the build system, not __DATE__: a reproducible build must
- * not change when the clock does, and clang rejects __DATE__ under -Werror with
- * -Wdate-time. `make` passes -DFW_BUILD_DATE="\"YYYY-MM-DD\"" (see Makefile). */
 #ifndef FW_BUILD_DATE
 #define FW_BUILD_DATE       "unspecified"
 #endif
 
-/* --- application state --------------------------------------------------- */
+/* Boot splash step dwell: long enough on hardware for the logo and each init
+ * stage to read clearly (~1.2 s total); the simulator accelerates CP0-count
+ * busy-waits automatically (docs/SIMULATOR.md). */
+#define BOOT_STAGE_MS       140u
+#define BOOT_READY_MS       250u
 
-typedef enum { SCREEN_TV = 0, SCREEN_MENU, SCREEN_LIST, SCREEN_SCAN, SCREEN_WIFI, SCREEN_INFO } screen_t;
+/* --- application state ---------------------------------------------------- */
 
-static screen_t      s_screen = SCREEN_TV;
-static int           s_cur_ch = -1;
-static uint8_t       s_volume = 60;
-static uint8_t       s_muted;
-static fta_filter_t  s_filter;
-static scan_ctx_t    s_scan;
-static int           s_scan_running;
-static uint32_t      s_banner_until;
-static uint8_t       s_post_fail;
+static int          s_cur_ch = -1;
+static uint16_t     s_tuned_tp = 0xFFFFu;   /* identity of the playing service */
+static uint16_t     s_tuned_sid = 0xFFFFu;  /* survives sort / swap / delete   */
+static uint8_t      s_volume = 60;
+static uint8_t      s_muted;
+static uint8_t      s_standby;
+static fta_filter_t s_filter;
+static uint8_t      s_post_fail;
 
-/* TS tap for SAT>IP: 7 packets make one standard RTP payload. */
-static uint8_t  s_tap_buf[SAT2IP_RTP_PAYLOAD];
-static uint32_t s_tap_fill;
+/* TS tap for SAT>IP: 7 x 188-byte TS packets per RTP payload. */
+static uint8_t      s_tap_buf[SAT2IP_RTP_PAYLOAD];
+static uint32_t     s_tap_fill;
 
-/* --- helpers ------------------------------------------------------------- */
-
-static const char *ch_name(int idx)
-{
-    if (idx < 0 || idx >= (int)g_db.num_channels) return "(no channel)";
-    return g_db.channels[idx].name[0] ? g_db.channels[idx].name : "?";
-}
-
-static void banner(const char *line, uint32_t hold_ms)
-{
-    osd_banner(FW_VERSION " — ALi M3510C", line, hold_ms);
-    s_banner_until = hal_millis() + hold_ms;
-}
-
-static void draw_tv(void)
-{
-    if (s_screen != SCREEN_TV) return;
-    if ((int32_t)(hal_millis() - s_banner_until) < 0) return;   /* banner owns the screen */
-    osd_clear(COLOR_TRANSPARENT);
-    (void)ch_name;
-}
-
-static void draw_status_line(void)
-{
-    avdec_status_t av;
-    avdec_status(&av);
-    tuner_status_t ts;
-    tuner_status(&ts);
-    osd_fill_rect(0, 0, OSD_W, 22, COLOR_DARKBLUE);
-    osd_textf(1, 0, COLOR_WHITE, COLOR_DARKBLUE, "CH %d  %s", s_cur_ch + 1, ch_name(s_cur_ch));
-    osd_textf(40, 0, ts.locked ? COLOR_GREEN : COLOR_RED, COLOR_DARKBLUE,
-              "%s %d.%d dB", ts.locked ? "LOCK" : "NOLOCK",
-              ts.snr_db_x10 / 10, ts.snr_db_x10 % 10);
-    osd_textf(64, 0, s_muted ? COLOR_RED : COLOR_WHITE, COLOR_DARKBLUE,
-              "VOL %u%%%s", (unsigned)s_volume, s_muted ? " MUTE" : "");
-    osd_commit();
-    (void)av;
-}
-
-/* --- zapping ------------------------------------------------------------ */
-
-static void ts_tap_reset(void) { s_tap_fill = 0; }
+/* --- zapping & tuning (host services for menu_engine) ---------------------- */
 
 static void ts_tap_cb(uint16_t pid, const uint8_t *pkt, void *ctx)
 {
@@ -121,12 +95,15 @@ static void ts_tap_cb(uint16_t pid, const uint8_t *pkt, void *ctx)
     }
 }
 
-static int tune_channel(int idx, int user_initiated)
+static int host_tune_channel(int idx, int user_initiated)
 {
     if (idx < 0 || idx >= (int)g_db.num_channels) return -1;
     const channel_record_t *ch = &g_db.channels[idx];
-    if (pl_channel_locked(idx) && !pl_session_unlocked(idx) && user_initiated) {
-        banner("Channel locked — enter PIN", 2000);
+
+    if (pl_channel_locked(idx) && !pl_session_unlocked(idx)) {
+        /* pl_unlock_session() does NOT verify a PIN itself: open the PIN dialog
+         * first and only unlock after pl_verify() succeeds. */
+        if (user_initiated) menu_request_channel_pin(idx);
         return -2;
     }
     if (ch->tp_idx >= g_db.num_tps) return -3;
@@ -134,255 +111,236 @@ static int tune_channel(int idx, int user_initiated)
     const tp_record_t *tp = &g_db.tps[ch->tp_idx];
     const sat_record_t *sat = &g_db.sats[tp->sat_idx];
 
-    diseqc_set_port10(sat->diseqc_port, 1);
+    /* Select switch port first, then LNB voltage/tone and tuner PLL. */
+    (void)diseqc_set_port10(sat->diseqc_port, 1);
     tp_params_t p = {
         .freq_khz = (uint32_t)tp->freq_mhz * 1000u,
-        .symbol_ksps = tp->sym_ksps,
+        .symbol_ksps = tp->sym_ksps ? tp->sym_ksps : 27500u,
         .pol = tp->pol,
         .dvbs2 = tp->dvbs2,
-        .lo_sel = (sat->lo_high_mhz != sat->lo_low_mhz && tp->freq_mhz >= 11700u) ? 1 : 0,
+        .lo_sel = (sat->lo_high_mhz > sat->lo_low_mhz && sat->lo_low_mhz >= 8000u &&
+                   tp->freq_mhz >= 11700u) ? 1 : 0,
     };
-    if (tuner_tune(&p, 500) != 0) {
-        banner("No signal on this transponder", 1500);
-        return -4;
-    }
-
-    demux_close_all();
-    ts_tap_reset();
-    if (sat2ip_client_count() > 0 && ch->video_pid != 0x1FFF)
-        demux_open(ch->video_pid, ts_tap_cb, 0, 0);
-
-    avdec_start(ch->video_pid, ch->audio_pid, ch->pcr_pid, ch->video_type, ch->audio_type);
-    epg_begin();                                  /* EIT lives on the same mux */
 
     s_cur_ch = idx;
+    s_tuned_tp = ch->tp_idx;
+    s_tuned_sid = ch->service_id;
     g_db.last_channel = (uint16_t)idx;
-    if (user_initiated) draw_status_line();
-    return 0;
+
+    int rc = tuner_tune(&p, 600);
+    demux_close_all();
+    s_tap_fill = 0;
+
+    if (rc == 0) {
+        if (sat2ip_client_count() > 0 && ch->video_pid != 0x1FFF)
+            demux_open(ch->video_pid, ts_tap_cb, 0, 0);
+        avdec_start(ch->video_pid, ch->audio_pid, ch->pcr_pid,
+                    ch->video_type, ch->audio_type);
+        avdec_set_volume(s_volume);
+        avdec_mute(s_muted);
+        epg_begin();                            /* EIT p/f + schedule on this mux */
+    } else {
+        avdec_stop();
+        epg_end();
+    }
+
+    if (!menu_is_open()) ch455_show_channel(idx + 1);
+    if (user_initiated) menu_show_tv_banner(4000u);
+    if (rc != 0 && user_initiated)
+        hal_printf("[tv] ch %d: no lock on %u MHz\n", idx + 1, (unsigned)tp->freq_mhz);
+    return rc;
 }
+
+static int host_current_channel(void)
+{
+    return (s_cur_ch >= 0 && s_cur_ch < (int)g_db.num_channels) ? s_cur_ch : -1;
+}
+
+/* Re-resolve the playing service after channel edits/sorts/deletes. Comparing
+ * by (tp_idx, service_id) instead of array index prevents the box from silently
+ * switching programmes when a list is sorted or an earlier entry is removed. */
+static void host_resync_channel(void)
+{
+    if (s_cur_ch < 0) return;
+    for (uint16_t i = 0; i < g_db.num_channels; i++) {
+        if (g_db.channels[i].tp_idx == s_tuned_tp &&
+            g_db.channels[i].service_id == s_tuned_sid) {
+            s_cur_ch = (int)i;
+            g_db.last_channel = i;
+            return;
+        }
+    }
+    /* Playing service was deleted: stop decoding cleanly, show No Program. */
+    s_cur_ch = -1;
+    s_tuned_tp = 0xFFFFu;
+    s_tuned_sid = 0xFFFFu;
+    avdec_stop();
+    epg_end();
+    demux_close_all();
+}
+
+static void host_show_tv_banner(uint32_t hold_ms) { menu_show_tv_banner(hold_ms); }
+static void host_rebuild_filter(void)             { fta_init(&s_filter, g_db.scan_fta_only); }
+static void host_save_db(void)                    { (void)db_save(); }
+
+static void host_request_reboot(void)
+{
+    hal_printf("[ota] rebooting into new firmware\n");
+    ch455_sleep(0);
+    ch455_show_text("BOOT");
+    osdg_boot_splash(100, "Upgrade verified - rebooting...");
+    osd_commit();
+    hal_delay_ms(300);
+    hal_reboot();
+}
+
+static const menu_host_ops_t k_host_ops = {
+    .tune_channel     = host_tune_channel,
+    .current_channel  = host_current_channel,
+    .resync_channel   = host_resync_channel,
+    .show_tv_banner   = host_show_tv_banner,
+    .rebuild_filter   = host_rebuild_filter,
+    .save_db          = host_save_db,
+    .request_reboot   = host_request_reboot,
+};
 
 static void zap(int dir)
 {
+    if (!g_db.num_channels) {
+        menu_notify("Live TV", "No channels stored.", "Press MENU -> Installation -> Satellite Search.");
+        return;
+    }
     int next = fta_next(&s_filter, s_cur_ch, dir);
-    if (next >= 0) tune_channel(next, 1);
+    if (next >= 0) (void)host_tune_channel(next, 1);
 }
 
-/* --- menus -------------------------------------------------------------- */
+/* --- remote key handling --------------------------------------------------- */
 
-static void menu_draw(void)
+static void dispatch_key(const ir_event_t *ev)
 {
-    osd_clear(COLOR_TRANSPARENT);
-    osd_panel(2, 2, 60, 22, COLOR_CYAN);
-    osd_text(4, 2, "Main menu", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text(4, 4,  "1  Scan satellites", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text(4, 5,  "2  Channel list", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text(4, 6,  "3  Channel editor", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text(4, 7,  "4  EPG", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text(4, 8,  "5  Wireless setup", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text(4, 9,  "6  USB backup / restore", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text(4, 10, "7  System information", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text(4, 11, "8  Parental lock", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text(4, 18, "EXIT returns to TV", COLOR_GREY, COLOR_DARKBLUE);
-    osd_commit();
-}
+    uint16_t key = ev->key;
+    hal_printf("[key] scancode 0x%02X -> %s%s\n", ev->cmd,
+               ir_key_name(key), ev->repeat ? " (rep)" : "");
+    if (key == KEY_NONE) return;
 
-static void channel_list_draw(void)
-{
-    osd_clear(COLOR_TRANSPARENT);
-    osd_panel(2, 2, 86, 30, COLOR_CYAN);
-    osd_textf(4, 2, COLOR_WHITE, COLOR_DARKBLUE, "Channels (%u)%s", (unsigned)g_db.num_channels,
-              s_filter.fta_only ? "  [FTA only]" : "");
-    for (int i = 0; i < 20 && i < (int)g_db.num_channels; i++) {
-        const channel_record_t *c = &g_db.channels[i];
-        uint16_t fg = (i == s_cur_ch) ? COLOR_YELLOW : COLOR_WHITE;
-        if (!fta_visible(&s_filter, c)) fg = COLOR_DARKGREY;
-        osd_textf(4, 4 + i, fg, COLOR_DARKBLUE, "%3d %c %s", i + 1,
-                  (c->flags & CH_FLAG_LOCKED) ? '*' : ' ', c->name);
+    /* Stand-by gate: only POWER wakes the front panel. */
+    if (s_standby) {
+        if (key == KEY_POWER && !ev->repeat) {
+            s_standby = 0;
+            ch455_sleep(0);
+            avdec_mute(s_muted);
+            menu_invalidate();
+            menu_tick(hal_millis());
+        }
+        return;
     }
-    osd_commit();
-}
 
-static void system_info_draw(void)
-{
-    avdec_status_t av;
-    avdec_status(&av);
-    tuner_status_t ts;
-    tuner_status(&ts);
-
-    osd_clear(COLOR_TRANSPARENT);
-    osd_panel(2, 2, 86, 22, COLOR_CYAN);
-    osd_text(4, 2, "System information", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_textf(4, 4, COLOR_WHITE, COLOR_DARKBLUE, "Firmware   %s (%s)", FW_VERSION, FW_BUILD_DATE);
-    osd_textf(4, 5, COLOR_WHITE, COLOR_DARKBLUE, "Chip id    0x%04X rev %u  %u MHz",
-              hal_soc_chip_id(), hal_soc_rev_id(), (unsigned)BOARD_CPU_MHZ);
-    osd_textf(4, 6, COLOR_WHITE, COLOR_DARKBLUE, "Straps     0x%08X", (unsigned)hal_soc_straps());
-    osd_textf(4, 7, COLOR_WHITE, COLOR_DARKBLUE, "Database   seq %u  %u sats %u tps %u ch",
-              (unsigned)g_db.seq, (unsigned)g_db.num_sats, (unsigned)g_db.num_tps,
-              (unsigned)g_db.num_channels);
-    osd_textf(4, 8, COLOR_WHITE, COLOR_DARKBLUE, "Signal     %s  %d.%d dB  BER 1e-%u",
-              ts.locked ? "locked" : "no lock", ts.snr_db_x10 / 10, ts.snr_db_x10 % 10,
-              ts.ber_log);
-    osd_textf(4, 9, COLOR_WHITE, COLOR_DARKBLUE, "Decoder    v=%04X a=%04X  %s",
-              av.video_pid, av.audio_pid, av.frozen ? "FROZEN" : "ok");
-    osd_textf(4, 10, COLOR_WHITE, COLOR_DARKBLUE, "Network    %s", net_state_name());
-    osd_textf(4, 11, COLOR_WHITE, COLOR_DARKBLUE, "SAT>IP     %d client(s), %u ts errors",
-              sat2ip_client_count(), (unsigned)g_sat2ip.ts_errors);
-    osd_textf(4, 12, COLOR_WHITE, COLOR_DARKBLUE, "Uptime     %u s   tasks %u",
-              (unsigned)(hal_millis() / 1000u),
-              (unsigned)osal_task_count());
-    osd_text(4, 18, "EXIT returns to TV", COLOR_GREY, COLOR_DARKBLUE);
-    osd_commit();
-}
-
-static void scan_draw(void)
-{
-    osd_clear(COLOR_TRANSPARENT);
-    osd_panel(2, 2, 86, 12, COLOR_CYAN);
-    osd_text(4, 2, s_scan.blind ? "Blind scan in progress" : "Transponder scan", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_progress(4, 4, 70, s_scan.progress, COLOR_GREEN, COLOR_DARKGREY);
-    osd_textf(4, 6, COLOR_WHITE, COLOR_DARKBLUE, "%d%%   %u MHz   tps %u   channels %u",
-              s_scan.progress, (unsigned)(s_scan.cursor_khz / 1000u),
-              (unsigned)s_scan.found_tps, (unsigned)s_scan.found_channels);
-    osd_text(4, 8, "EXIT aborts, results are kept", COLOR_GREY, COLOR_DARKBLUE);
-    osd_commit();
-}
-
-/* --- key handling -------------------------------------------------------- */
-
-static void key_number(int digit)
-{
-    if (s_screen != SCREEN_MENU) return;
-    switch (digit) {
-    case 1:
-        scan_begin(&s_scan, 0, 1, 1);
-        s_scan_running = 1;
-        s_screen = SCREEN_SCAN;
-        break;
-    case 2: s_screen = SCREEN_LIST; channel_list_draw(); break;
-    case 3: ce_list(); banner("Channel editor: see console", 1500); break;
-    case 4: epg_dump(); banner("EPG dumped to console", 1500); break;
-    case 5: {
-        wifiui_t ui;
-        wifiui_scan(&ui);
-        s_screen = SCREEN_WIFI;
-        wifiui_draw_list(&ui);
-        break;
-    }
-    case 6: {
-        int r = usb_backup_available() ? usb_backup_export(0, 0) : -1;
-        banner(r == 0 ? "Database exported to USB" : "No USB storage", 2000);
-        break;
-    }
-    case 7: s_screen = SCREEN_INFO; system_info_draw(); break;
-    case 8:
-        pl_set_pin(0, "1234");
-        banner("Default PIN 1234 set", 2000);
-        break;
-    default: break;
-    }
-}
-
-static void handle_key(uint16_t key)
-{
     switch (key) {
     case KEY_POWER:
         pl_relock();
-        db_save();
-        banner("Stand-by (database saved)", 800);
+        host_save_db();
+        ch455_show_text("----");
+        ch455_sleep(1);
+        avdec_mute(1);
+        osd_clear(COLOR_TRANSPARENT);
+        osd_commit();
+        s_standby = 1;
+        ir_flush();
         return;
+
     case KEY_VOL_UP:
-        if (s_volume < 100) s_volume++;
+        if (s_volume < 100u) s_volume++;
         avdec_set_volume(s_volume);
-        avdec_mute(0);
-        s_muted = 0;
-        draw_status_line();
-        return;
+        if (s_muted) { s_muted = 0; avdec_mute(0); }
+        menu_show_volume(s_volume, s_muted);
+        break;
+
     case KEY_VOL_DOWN:
-        if (s_volume > 0) s_volume--;
+        if (s_volume > 0u) s_volume--;
         avdec_set_volume(s_volume);
-        draw_status_line();
-        return;
+        menu_show_volume(s_volume, s_muted);
+        break;
+
     case KEY_MUTE:
         s_muted = !s_muted;
         avdec_mute(s_muted);
-        draw_status_line();
-        return;
-    case KEY_CH_UP:   zap(1); return;
-    case KEY_CH_DOWN: zap(-1); return;
-    case KEY_MENU:
-        if (s_screen == SCREEN_TV) { s_screen = SCREEN_MENU; menu_draw(); }
-        else { s_screen = SCREEN_TV; draw_tv(); }
-        return;
-    case KEY_EXIT:
-        if (s_scan_running) { scan_abort(&s_scan); s_scan_running = 0; db_save(); }
-        s_screen = SCREEN_TV;
-        draw_tv();
-        return;
-    case KEY_OK:
-        if (s_screen == SCREEN_TV) { s_screen = SCREEN_LIST; channel_list_draw(); }
-        else if (s_screen == SCREEN_LIST) { s_screen = SCREEN_TV; draw_tv(); }
-        return;
-    case KEY_INFO:  system_info_draw(); s_screen = SCREEN_INFO; return;
-    case KEY_EPG:   epg_dump(); banner("EPG dumped to console", 1500); return;
+        menu_show_volume(s_volume, s_muted);
+        break;
+
+    case KEY_CH_UP:
+        if (!menu_is_open()) zap(+1);
+        else menu_handle_key(KEY_UP);   /* scroll convenience inside lists */
+        break;
+
+    case KEY_CH_DOWN:
+        if (!menu_is_open()) zap(-1);
+        else menu_handle_key(KEY_DOWN);
+        break;
+
+    case KEY_INFO:
+        if (menu_is_open() || menu_screen() == UI_SCR_TV) menu_open_system_info();
+        break;
+
+    case KEY_EPG:
+        if (s_cur_ch >= 0 && epg_count() > 0) {
+            const epg_event_t *now_ev = epg_now(g_db.channels[s_cur_ch].service_id);
+            const epg_event_t *nxt_ev = epg_next(g_db.channels[s_cur_ch].service_id);
+            char a[72], b[72];
+            a[0] = b[0] = '\0';
+            if (now_ev) epg_format(now_ev, a, sizeof a);
+            if (nxt_ev) epg_format(nxt_ev, b, sizeof b);
+            menu_notify("EPG - Electronic Program Guide",
+                        a[0] ? a : "No present event", b[0] ? b : 0);
+            if (!menu_is_open()) menu_show_tv_banner(5000u);
+        } else {
+            menu_notify("EPG", "No schedule information received.", 0);
+        }
+        break;
+
     case KEY_FAV:
-        if (s_cur_ch >= 0) {
+        if (!menu_is_open() && s_cur_ch >= 0) {
             int on = !(g_db.channels[s_cur_ch].flags & CH_FLAG_FAVORITE);
             ce_set_favorite(s_cur_ch, on);
-            banner(on ? "Added to favourites" : "Removed from favourites", 1200);
+            host_save_db();
+            menu_notify("Favorites", on ? "Added to favorites" : "Removed from favorites", 0);
         }
-        return;
-    case KEY_SAT: {
-        int n = scan_begin(&s_scan, 0, 1, 1);
-        if (n == 0) { s_scan_running = 1; s_screen = SCREEN_SCAN; }
-        else banner("Nothing to scan", 1500);
-        return;
+        break;
+
+    case KEY_LIST:
+        if (!menu_is_open()) { menu_open_channel_list(); break; }
+        menu_handle_key(key);
+        break;
+
+    default:
+        /* MENU (0x09), UP (0x40), DOWN (0x19), OK (0x44), EXIT (0x45),
+         * LEFT/RIGHT, SAT, digits and colour keys belong to the UI engine. */
+        menu_handle_key(key);
+        break;
     }
-    case KEY_0: key_number(0); return;
-    case KEY_1: key_number(1); return;
-    case KEY_2: key_number(2); return;
-    case KEY_3: key_number(3); return;
-    case KEY_4: key_number(4); return;
-    case KEY_5: key_number(5); return;
-    case KEY_6: key_number(6); return;
-    case KEY_7: key_number(7); return;
-    case KEY_8: key_number(8); return;
-    case KEY_9: key_number(9); return;
-    default: return;
-    }
+
+    /* Commit any screen/banner change now rather than up to 40 ms later in
+     * task_ui: every key press gets deterministic immediate visual feedback. */
+    menu_render_if_dirty();
 }
 
-/* --- tasks --------------------------------------------------------------- */
+/* --- cooperative tasks ----------------------------------------------------- */
 
 static void task_ir(void)
 {
     ir_event_t ev;
-    while (ir_poll(&ev)) {
-        hal_printf("[key] %s (addr %02X cmd %02X)\n", ir_key_name(ev.key), ev.addr, ev.cmd);
-        handle_key(ev.key);
-    }
+    /* Bound events per pass so a noisy input can never starve demux/UI. */
+    for (int n = 0; n < 8 && ir_poll(&ev); n++)
+        dispatch_key(&ev);
 }
 
 static void task_demux(void)
 {
     demux_poll();
-    if (s_scan_running) {
-        /* One transponder per pass keeps the OSD alive. */
-        if (scan_step(&s_scan) == 1) {
-            s_scan_running = 0;
-            scan_report(&s_scan);
-            db_save();
-            s_screen = SCREEN_TV;
-            banner("Scan finished — database saved", 2500);
-            fta_init(&s_filter, s_filter.fta_only);
-            if (g_db.num_channels) tune_channel(0, 0);
-        }
-        scan_draw();
-    }
 }
 
 static void task_ui(void)
 {
-    if (s_screen == SCREEN_TV) draw_tv();
+    menu_tick(hal_millis());
     net_poll();
     sat2ip_poll();
 }
@@ -390,22 +348,24 @@ static void task_ui(void)
 static void task_health(void)
 {
     pl_tick(hal_millis());
+    /* Never "recover" the decoder while the tuner is owned by a blind scan. */
+    if (s_standby || menu_scan_active() || s_cur_ch < 0) return;
     if (avdec_watchdog() && !s_post_fail) {
         s_post_fail = 1;
         hal_printf("[av] decoder stalled, restarting pipeline\n");
-        if (s_cur_ch >= 0) tune_channel(s_cur_ch, 0);
+        (void)host_tune_channel(s_cur_ch, 0);
     } else if (!avdec_watchdog()) {
         s_post_fail = 0;
     }
 }
 
-/* --- boot ---------------------------------------------------------------- */
+/* --- Stage 1: boot splash + hardware init ---------------------------------- */
 
-static void banner_boot(void)
+static void splash_step(int pct, const char *stage)
 {
-    hal_printf("\n=== ALi M3510C DVB-S2 receiver, firmware %s (%s) ===\n",
-               FW_VERSION, FW_BUILD_DATE);
-    hal_printf("build: freestanding C99, no libc, no heap\n\n");
+    osdg_boot_splash(pct, stage);
+    osd_commit();
+    hal_delay_ms(BOOT_STAGE_MS);
 }
 
 static void init_report(const char *what, int rc)
@@ -413,46 +373,92 @@ static void init_report(const char *what, int rc)
     hal_printf("[init] %-14s %s\n", what, rc == 0 ? "ok" : "FAILED (continuing)");
 }
 
-int main(void)
+static void boot_sequence(void)
 {
+    /* Earliest possible console + SoC setup so a fault is visible on UART. */
     hal_early_init();
     hal_console_init(115200);
     hal_clock_init();
-    banner_boot();
 
-    flash_init();
-    flash_selftest();                   /* reported, not fatal */
-    db_init();
+    hal_printf("\n=== AMS NETWORKS DVB-S2 receiver, firmware %s (%s) ===\n",
+               FW_VERSION, FW_BUILD_DATE);
+    hal_printf("build: freestanding C99, MIPS32r2 LE, no libc, no heap\n\n");
 
+    /* Front panel and OSD come up before any slow peripheral so power-on
+     * feedback is immediate even if flash or tuner probes time out. */
+    int led_rc = ch455_init();
+    if (led_rc != 0) init_report("front-led", led_rc);
+    else hal_printf("[init] %-14s %s\n", "front-led",
+                    ch455_has_ack() ? "ok (GPIO ACK polled)" : "queued (MMIO mailbox, no ACK)");
+    ch455_show_text("BOOT");
+
+    osdg_set_theme(0);
     init_report("display", osd_init());
+    splash_step(5, "Power-on self test...");
+
+    splash_step(14, "Reading SPI flash & channel database...");
+    init_report("flash", flash_init());
+    (void)flash_selftest();             /* reported, never fatal */
+    init_report("database", db_init());
+
+    splash_step(30, "Starting IR remote receiver...");
+    init_report("remote", ir_init());
+
+    splash_step(45, "Initializing DVB-S/S2 tuner & DiSEqC...");
     init_report("tuner", tuner_init());
     init_report("diseqc", diseqc_init());
+
+    splash_step(62, "Starting transport demux & A/V decoder...");
     init_report("demux", demux_init());
     init_report("decoder", avdec_init());
-    init_report("remote", ir_init());
-    init_report("encoder", ch455_probe());
-    init_report("network", net_init());
-    init_report("sat2ip", sat2ip_init(1, "ALi M3510C"));
+    avdec_set_volume(s_volume);
 
+    splash_step(78, "Loading EPG, filters & parental lock...");
     pl_init();
     epg_init();
-    fta_init(&s_filter, 0);
+    fta_init(&s_filter, g_db.scan_fta_only);
+
+    splash_step(90, "Starting network & SAT>IP services...");
+    init_report("network", net_init());
+    init_report("sat2ip", sat2ip_init(1, "AMS NETWORKS"));
 
     osal_init();
     osal_task_add("ir", task_ir, 20);
     osal_task_add("demux", task_demux, 10);
-    osal_task_add("ui", task_ui, 100);
+    osal_task_add("ui", task_ui, 40);
     osal_task_add("health", task_health, 1000);
 
-    if (g_db.num_channels) {
-        int ch = (g_db.last_channel < g_db.num_channels) ? g_db.last_channel : 0;
-        tune_channel(ch, 0);
-        banner(ch_name(s_cur_ch), 2500);
-    } else {
-        banner("No channels yet — press SAT to scan", 3000);
-    }
+    osdg_boot_splash(100, "Ready");
+    osd_commit();
+    hal_delay_ms(BOOT_READY_MS);
 
-    hal_printf("[boot] init complete, %s\n", g_db.num_channels ? "tuned" : "awaiting scan");
+    /* Stage 1 exit: clear splash, discard any key pressed during boot. */
+    osd_clear(COLOR_TRANSPARENT);
+    osd_commit();
+    ir_flush();
+}
+
+/* --- entry point ----------------------------------------------------------- */
+
+int main(void)
+{
+    /* Stage 1: splash + "BOOT" on front panel. */
+    boot_sequence();
+
+    /* Stage 2: Live TV — tune last channel if present, else empty-box screen. */
+    menu_engine_init(&k_host_ops);
+    if (g_db.num_channels > 0) {
+        int ch = (g_db.last_channel < g_db.num_channels) ? g_db.last_channel : 0;
+        (void)host_tune_channel(ch, 0);
+    } else {
+        s_cur_ch = -1;
+    }
+    menu_enter_tv();
+
+    hal_printf("[boot] init complete, %s\n",
+               g_db.num_channels ? "tuned" : "no channels - awaiting MENU / scan");
+
+    /* Stages 3 & 4 run inside menu_engine, pumped by the cooperative tasks. */
     osal_run();
-    return 0;
+    return 0;   /* unreachable: osal_run() is noreturn */
 }

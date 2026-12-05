@@ -1,79 +1,93 @@
-/* Render the OSD screens on a PC so the layout and the generated 8x16 font can be
- * checked without powering a box. Writes 8-bit PGM files (`make preview` then
- * converts them to PNG).
+/* Render the real firmware OSD screens on a PC (`make preview`) so layout and
+ * font changes can be reviewed without a box or the MIPS simulator.
  *
- * osd_init() fails on a PC by design (the framebuffer is not at 0x81C00000), and
- * that failure is reported and then ignored: the drawing code below does not need
- * the display engine, only the buffer.
- */
+ * Off-target osd_init() uses the static host framebuffer directly (no KSEG1
+ * check), so every screen below runs the exact production drawing code. */
+#include <stdio.h>
 #include "drivers/hal_osd.h"
-#include "drivers/hal_ali3510c.h"
+#include "drivers/osd_graphics.h"
+#include "drivers/driver_ch455.h"
 #include "app/flash_db.h"
+#include "app/menu_engine.h"
+#include "app/parental_lock.h"
 #include "os/libc_min.h"
 #include "os/osal.h"
 
-static void screen_tv_with_banner(void)
+static void dump(const char *base, const char *name)
 {
-    osd_clear(COLOR_TRANSPARENT);
-    osd_fill_rect(0, 0, OSD_W, 22, COLOR_DARKBLUE);
-    osd_textf(1, 0, COLOR_WHITE, COLOR_DARKBLUE, "CH 12  PTV News");
-    osd_textf(38, 0, COLOR_GREEN, COLOR_DARKBLUE, "LOCK 14.2 dB");
-    osd_textf(64, 0, COLOR_WHITE, COLOR_DARKBLUE, "VOL 60%%");
+    char path[256];
+    snprintf(path, sizeof path, "%s-%s.pgm", base, name);
+    osal_write_file_pgm(path, osd_framebuffer(), OSD_W, OSD_H);
 
-    osd_fill_rect(0, 200, OSD_W, 120, COLOR_DARKBLUE);
-    osd_hline(0, 200, OSD_W, COLOR_CYAN);
-    osd_hline(0, 319, OSD_W, COLOR_CYAN);
-    osd_text_center(14, "Paksat 1R  38.0E", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text_center(16, "3727 H  27500  3/4  DVB-S2", COLOR_YELLOW, COLOR_DARKBLUE);
-    osd_text_center(18, "20:15 - 21:00  News At Eight", COLOR_GREY, COLOR_DARKBLUE);
+    /* Full-color PPM composited over the same dark #0A1420 backdrop the TV uses
+     * behind transparent ARGB1555 pixels, so `convert` yields a faithful PNG. */
+    snprintf(path, sizeof path, "%s-%s.ppm", base, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fprintf(f, "P6\n%d %d\n255\n", OSD_W, OSD_H);
+    const uint16_t *fb = osd_framebuffer();
+    for (int i = 0; i < OSD_W * OSD_H; i++) {
+        uint16_t c = fb[i];
+        uint8_t rgb[3] = { 10, 20, 32 };
+        if (c & 0x8000u) {
+            unsigned r = (c >> 10) & 31u, g = (c >> 5) & 31u, b = c & 31u;
+            rgb[0] = (uint8_t)((r << 3) | (r >> 2));
+            rgb[1] = (uint8_t)((g << 3) | (g >> 2));
+            rgb[2] = (uint8_t)((b << 3) | (b >> 2));
+        }
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
 }
 
-static void screen_menu(void)
-{
-    osd_clear(COLOR_TRANSPARENT);
-    osd_panel(2, 2, 60, 22, COLOR_CYAN);
-    osd_text(4, 2, "Main menu", COLOR_WHITE, COLOR_DARKBLUE);
-    const char *items[] = {
-        "1  Scan satellites", "2  Channel list", "3  Channel editor",
-        "4  EPG", "5  Wireless setup", "6  USB backup / restore",
-        "7  System information", "8  Parental lock",
-    };
-    for (int i = 0; i < 8; i++)
-        osd_text(4, 4 + i, items[i], i == 0 ? COLOR_YELLOW : COLOR_WHITE, COLOR_DARKBLUE);
-    osd_text(4, 18, "EXIT returns to TV", COLOR_GREY, COLOR_DARKBLUE);
-}
-
-static void screen_scan(void)
-{
-    osd_clear(COLOR_TRANSPARENT);
-    osd_panel(2, 2, 86, 12, COLOR_CYAN);
-    osd_text(4, 2, "Blind scan in progress", COLOR_WHITE, COLOR_DARKBLUE);
-    osd_progress(4, 4, 70, 43, COLOR_GREEN, COLOR_DARKGREY);
-    osd_textf(4, 6, COLOR_WHITE, COLOR_DARKBLUE,
-              "43%%   3820 MHz   tps 11   channels 148");
-    osd_text(4, 8, "EXIT aborts, results are kept", COLOR_GREY, COLOR_DARKBLUE);
-    osd_textf(4, 10, COLOR_GREY, COLOR_DARKBLUE, "Grey 0123456789 !\"#$%%&'()*+,-./:;<=>?@");
-}
+static int  no_tune(int i, int u) { (void)i; (void)u; return 0; }
+static int  cur_none(void)        { return -1; }
 
 int main(int argc, char **argv)
 {
-    const char *base = (argc > 1) ? argv[1] : "build/osd_preview.pgm";
-    char path[256];
+    const char *base = (argc > 1) ? argv[1] : "build/preview";
 
-    (void)osd_init();      /* expected to fail off-target; the buffer is what matters */
+    db_factory_defaults();
+    pl_init();
+    ch455_init();
+    osd_init();
 
-    screen_tv_with_banner();
-    snprintf(path, sizeof path, "%s-tv.pgm", base);
-    osal_write_file_pgm(path, osd_framebuffer(), OSD_W, OSD_H);
+    /* Stage 1: boot splash at 65%. */
+    osdg_boot_splash(65, "Initializing DVB-S/S2 tuner & DiSEqC...");
+    dump(base, "1-splash");
 
-    screen_menu();
-    snprintf(path, sizeof path, "%s-menu.pgm", base);
-    osal_write_file_pgm(path, osd_framebuffer(), OSD_W, OSD_H);
+    /* Stages 2-4 via the real menu_engine state machine. */
+    menu_host_ops_t ops;
+    memset(&ops, 0, sizeof ops);
+    ops.tune_channel = no_tune;
+    ops.current_channel = cur_none;
+    menu_engine_init(&ops);
 
-    screen_scan();
-    snprintf(path, sizeof path, "%s-scan.pgm", base);
-    osal_write_file_pgm(path, osd_framebuffer(), OSD_W, OSD_H);
+    menu_enter_tv();
+    dump(base, "2-no-program");
 
-    hal_printf("wrote %s-{tv,menu,scan}.pgm\n", base);
+    menu_handle_key(KEY_MENU);
+    menu_render_if_dirty();
+    dump(base, "3-main-menu");
+
+    menu_handle_key(KEY_OK);        /* Installation */
+    menu_handle_key(KEY_OK);        /* Satellite Search */
+    menu_handle_key(KEY_DOWN);
+    menu_handle_key(KEY_OK);        /* edit mode on Search Mode */
+    menu_render_if_dirty();
+    dump(base, "4-sat-search-edit");
+
+    menu_close_all();
+    osdg_keyboard(110, 80, "MyHomeAP", "Wpa2-Secret!", 1, OSDG_KB_OK, 0, 32);
+    dump(base, "5-keyboard");
+
+    osd_clear(COLOR_TRANSPARENT);
+    osdg_tv_banner("0001  PTV News HD",
+                   "Paksat 1R 38.0E  |  3727 H 27500 ksps  DVB-S2",
+                   "LOCKED  SNR 14.2 dB  AGC 78%  |  20:15 - 21:00  News At Eight",
+                   COLOR_GREEN);
+    dump(base, "6-banner");
+
+    hal_printf("wrote %s-{1-splash,2-no-program,3-main-menu,4-sat-search-edit,5-keyboard}.pgm\n", base);
     return 0;
 }

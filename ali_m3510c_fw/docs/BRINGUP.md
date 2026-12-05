@@ -44,9 +44,11 @@ half-written partition.
 | Demodulator | `0xB8003000` | unverified | I²C-scan the tuner's bus; the demod answers on one of `0x0C..0x60`. Scope the 22 kHz pin while `tuner_set_tone22k()` toggles. |
 | Demux | `0xB8004000` | unverified | Feed a known TS and check `demux_packets_seen()` increments. |
 | A/V decoder | `0xB8006000` | unverified | Watch `AVDEC_STATUS` bit 0 (vsync) after a successful lock. |
-| OSD | `0xB8005000` | unverified | The framebuffer address (`0x81C00000`) is what matters most; check it with `osd_init()`'s report. |
-| Video encoder | CH455 via `+0x2E098` | unverified | The part is from the specification; no datasheet was available here. Capture a working board's I²C traffic and fix `k_init_pal` / `k_init_ntsc` — they are written as a table for exactly this reason. |
-| IR GPIO | `+0x2E000` bit 7 | unverified | `ir_learn(1)` then press keys: the real NEC codes print on the console. Replace the starting map in `drivers/driver_ir.c`. |
+| OSD control | `0xB8005000` | unverified | The framebuffer (`0x81C00000` cached / `0xA1C00000` uncached KSEG1, DMA phys `0x01C00000`, 720x576 ARGB1555) is from the project specification; `osd_init()` verifies the link address at runtime. |
+| OSD framebuffer MMIO | `0xA1C00000` | spec address; verified in `sim/` only | Draw a single pixel at (0,0) and read back through both `0x81C00000` and `0xA1C00000`; check display-engine fetch after `osd_commit()`. |
+| Front-panel LED (CH455) | mailbox `0xB8070004` `(cmd<<8)\|data` | **spec MMIO unverified on silicon**; CH455 wire protocol verified vs WCH CH455DS1 v1C | CH455 is a 2-wire SCL/SDA 4-digit common-cathode LED/key-scan chip, **not** a video encoder and **not** memory-mapped. How the SoC bridges `0xB8070004` to SCL/SDA is UNKNOWN — needs measurement on silicon (logic analyser on front-panel SCL/SDA while writing `"bOOt"`). Fallback: `-DCH455_TRANSPORT_GPIO=1` bit-bangs open-drain SCL/SDA. Digit order (`CH455_LEFTMOST_DIG=3` vs `0`) is board wiring. |
+| IR scancode FIFO | `0xB8080004` status (bit0 ready), `0xB8080008` scancode (read-to-pop) | spec address; verified in `sim/` only | Spec-verified scancodes: `0x09` MENU, `0x40` UP, `0x19` DOWN, `0x44` OK, `0x45` EXIT. Confirm read-to-pop vs level-latched semantics and whether repeat frames arrive while held; `driver_ir.c` handles both and suppresses auto-repeat on OK/MENU/EXIT/POWER/MUTE. |
+| IR NEC GPIO fallback | `0xB802E004` bit 7 | unverified | Enable with `-DIR_DEFAULT_BACKEND=2` (`BOTH`) if the MMIO block is absent. Run `ir_learn(1)` and press every key: all non-spec scancodes in `k_unverified_map` are starting hypotheses until captured. |
 | GPIO groups | 8 pins per byte | unverified for this die | SDK describes 5 groups / 159 ports on a different member of the family. |
 
 ## 3. Partition map — two maps, deliberately not merged
@@ -103,10 +105,15 @@ Do these in sequence. Each step assumes the previous one passed.
    linker actually produced.
 6. **Tuner.** Manual scan of a known transponder. `[scan] 3727 MHz: locked`
    means demod + LNB control work; `no lock` means §2 rows 3.
-7. **Remote.** `ir_learn(1)`, press POWER. If the printed code differs from the
-   table, fix the table — the decoder itself is already tested (see §6).
-8. **Scan.** Blind scan from 3400 to 4200 MHz. Expect roughly 100 transponders
-   per satellite in ~4 minutes at 2 MHz steps.
+7. **Remote.** Verify MENU (`0x09`), UP (`0x40`), DOWN (`0x19`), OK (`0x44`) and
+   EXIT (`0x45`) first — every menu screen is operable with those five keys alone.
+   Then `ir_learn(1)` and capture POWER, digits, volume, CH±, colours; replace
+   `k_unverified_map` in `drivers/driver_ir.c` with measured values.
+8. **Scan.** Blind scan sweeps each satellite's LO bands (C: IF 950..2150 below
+   `lo_low_mhz`; Ku: 950..2150 above `lo_low_mhz` / `lo_high_mhz` with 22 kHz
+   auto tone), H then V, stepping `2/5 * SR` clamped to 4..20 MHz (11 MHz at
+   27.5 Msym/s). Verify lock on a known active transponder first via TP List →
+   Edit Transponder → Save & Test Lock.
 9. **USB.** Export the database, edit it on a PC, import it back. A corrupted
    file must be rejected, not half-applied.
 10. **Network.** Not expected to work yet (§7).
@@ -125,16 +132,20 @@ full-chip read of a working unit before you start.
 
 ## 6. What is actually tested here
 
-`make test` runs five host suites against the real code:
+`make test` runs ten host suites against the real code:
 
 | Suite | What it proves |
 |---|---|
 | `db` | magic/CRC rejection, A/B failover, both banks corrupt → factory, channel navigation, stable sort |
 | `demux` | PSI reassembly across packet boundaries, MPEG-2 CRC rejection, continuity-counter gaps |
-| `ir` | NEC decode with 10 % timing jitter, complement-check rejection, repeat frames, noise immunity |
+| `ir` | spec keymap (`09/40/19/44/45`), MMIO FIFO pop/release & repeat gating, NEC decode with jitter, complement-check rejection, CH455/IR MMIO non-aliasing |
 | `si` | PAT→PMT→SDT with CA descriptor, DVB text, EIT short events, MJD→date including the 2000-02-29 leap day, repeated sections not duplicating events |
+| `int64` | `__udivdi3`/`__divdi3`/shifts/compares against native 64-bit arithmetic |
+| `libc` | `snprintf` flags/width/negative padding, CRC32 variants |
 | `usb` | backup file CRC, corruption detection, import, OTA header validation, oversize refusal, bootloader untouched |
 | `sat2ip` | SSDP answer with the correct LOCATION, DESCRIBE/SETUP/PLAY/TEARDOWN, RTP header and sequence |
+| `osd` | ARGB1555 packing, edge/negative clipping, glyph fallback, 95-printable-ASCII keyboard coverage, No-Program/dialog bounds, CH455 segment masks, diff-write suppression, `0xB8070004` mailbox words |
+| `menu` | Stage 2/3/4 transitions & LED text, depth-8 stack with parent cursor restore, edit commit vs EXIT revert, PIN reject/accept with 5 keys only, default-NO factory reset, unterminated 24-byte name sort, overlay expiry |
 
 Writing the `si` suite paid for itself immediately: it caught a real decoder bug —
 EIT `running_status` is bits 7:5 of the event's flags byte, and the first version
@@ -149,7 +160,10 @@ What that does **not** prove: any register write. Those are hypotheses until §4
 * **RT5370 USB Wi-Fi driver.** The adapter is documented for this receiver, but a
   USB host stack + that driver is a project of its own. Until it exists,
   `net_init()` fails cleanly and the Wi-Fi screens report "no adapter".
-* **CH455 datasheet.** Init sequences are a table to be corrected, not a reference.
+* **CH455 SoC bridge & panel wiring.** The CH455 chip protocol itself is now
+  implemented from WCH CH455DS1 v1C (sys `0x48`, DIG0..3 `0x68/6A/6C/6E`, key
+  read `0x4F` §6.3). What is still unknown on silicon is how `0xB8070004` reaches
+  its 2-wire bus (or which GPIOs carry SCL/SDA), and which DIG pin is leftmost.
 * **Wi-Fi hardware.** See above: the RT5370 driver is not in the tree.
 * **Executed code.** The image builds, is verified statically (`docs/BUILD.md`) and
   now *executes* — in `sim/`, a MIPS32 interpreter plus a model of the registers
@@ -168,7 +182,7 @@ What that does **not** prove: any register write. Those are hypotheses until §4
 [init] display ok          optional blocks print FAILED (continuing) — the box still boots
 [db] bank A seq 2: ...     which bank won and why
 [scan] 3727 MHz: locked    per-transponder progress, one line each
-[key] POWER (addr 00 cmd 45)   every remote code, for building the key map
+[key] scancode 0x09 -> MENU   every remote scancode and mapped key, for building the key map
 ```
 
 A `PANIC:` line means an assertion in `OSAL_ASSERT` fired; the message names the

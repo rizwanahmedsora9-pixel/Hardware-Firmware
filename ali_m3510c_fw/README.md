@@ -13,19 +13,19 @@ make llvm-4mb              # ... plus build/llvm/full_4mb_flash.bin
 make verify                # entry point, memory layout, codegen, flash fit
 
 make sim                   # boot it in the browser simulator: http://127.0.0.1:8000/sim/ui.html
-make sim-check             # headless: boot, press MENU, screenshot, exit code
+make sim-check             # headless: Stage 1-4 boot/MENU/sub-menu/EXIT + LED assertions
 
 make check                 # every source, host gcc, -Wall -Wextra -Werror
-make test                  # 8 host unit suites (db, demux, PSI/SI, IR, int64, libc, USB, SAT>IP)
-make preview               # render the OSD to build/osd_preview-*.png
+make test                  # 10 host unit suites (+ osd, menu)
+make preview               # render the OSD to build/preview-*.{pgm,png}
 
 make                       # same firmware with a gcc mipsel toolchain
 make ota                   # build/FIRMWARE.BIN for the USB upgrade path
 make flash                 # build/full_4mb_flash.bin (requires original_dump.bin)
 ```
 
-The LLVM build is verified end to end — **26 objects, zero warnings; 55 018-byte
-image; entry at `0x80000200`; `.dma_buffers` at `0x81C00000`; 457 `jal`, 0
+The LLVM build is verified end to end — **28 objects, zero warnings; 154 190-byte
+image; entry at `0x80000200`; `.dma_buffers` at `0x81C00000`; 1391 `jal`, 0
 floating-point instructions**. Details and the five defects the LLVM toolchain
 exposed: `docs/BUILD.md`.
 
@@ -34,7 +34,7 @@ exposed: `docs/BUILD.md`.
 `sim/` is a ~450-line MIPS32 interpreter plus a machine model for the handful of
 registers this firmware touches. `make sim` boots `build/llvm/ali_m3510c_fw.bin` —
 the same image the flasher writes, no vendor code and no flash dump — and shows
-the OSD, the UART log and a working remote in the browser.
+the OSD, a live CH455 4-digit 7-segment front panel, the UART log and a working remote in the browser.
 
 ![Main menu drawn by the firmware](docs/images/sim-menu.png)
 
@@ -50,7 +50,7 @@ including what the simulator does *not* prove: `docs/SIMULATOR.md`.
 ## Read this before flashing
 
 The register maps for the flash controller, demodulator, demux, A/V decoder, OSD,
-video encoder and IR GPIO are **hypotheses**, not measurements — they are the
+front-panel CH455 mailbox (`0xB8070004`) and IR FIFO (`0xB8080004/8`) are **hypotheses**, not measurements — they are the
 hardware specification's addresses, and this project's own dump analysis argues
 with at least one of them. Everything is timeout-guarded and fails closed, but
 `docs/BRINGUP.md` §1–§2 is the ledger of what is proven versus assumed, and §3
@@ -71,10 +71,12 @@ os/libc_min.[ch]   memcpy/memset/memcmp/strlen/strcpy/strcmp/snprintf,
                    IEEE CRC32 and MPEG-2 CRC32 (different algorithms, both used)
 os/osal.[ch]       12-slot cooperative scheduler, IRQ save/restore, host hooks
 drivers/           HAL: SoC id, UART, watchdog, flash, tuner, DiSEqC, demux,
-                   A/V decoder, OSD (+ generated 8x16 font), CH455, NEC IR
+                   A/V decoder, OSD (+ 8x16 font), osd_graphics (widgets/keyboard),
+                   CH455 4-digit LED, MMIO + NEC IR
 app/               flash_db (shared data contract), si_parser, sat_tp_scan,
                    fta_filter, channel_editor, epg_eit, parental_lock,
-                   usb_db_backup, usb_ota_upgrade, wifi_setup_ui
+                   usb_db_backup, usb_ota_upgrade, wifi_setup_ui, menu_engine
+                   (depth-8 UI screen stack, non-blocking scan/ping/Wi-Fi/OTA)
 net/               lwIP glue contract + SAT>IP (SSDP/RTSP/RTP) server
 tools/             build_llvm.sh (clang+LLD build), verify_image.py (static
                    checks), pack_fw.py (4 MiB + OTA images), gen_font.py,
@@ -111,7 +113,7 @@ Rendered from the real drawing code on a PC (`make preview`), not mock-ups:
 * **The OSD font is generated**, not hand-drawn: `tools/gen_font.py` rasterises
   DejaVu Sans Mono Bold 13 pt into 8×16 1-bpp via ImageMagick. `make font`
   regenerates it; the committed header is the generator's output.
-* **Host portability is a test fixture.** `REG32` resolves to a 4 KiB mock page on
+* **Host portability is a test fixture.** `REG32`/`REG16`/`REG8` resolve to a byte-exact 1 MiB mock window on
   a desktop build and `hal_flash.c` swaps in a 4 MiB RAM image, which is what
   makes the database, demux and OTA paths testable without a board. It is not a
   simulator and proves nothing about the hardware.
@@ -119,7 +121,7 @@ Rendered from the real drawing code on a PC (`make preview`), not mock-ups:
 ## Status
 
 **Builds and links, verified statically.** clang 22 → ld.lld with the specified
-flags produces a 54 250-byte MIPS32r2 image: entry `0x80000200`, `.text` at the
+flags produces a 154 190-byte MIPS32r2 image: entry `0x80000200`, `.text` at the
 required origin, `.dma_buffers` at `0x81C00000`, zero floating-point instructions,
 every jump target in-image, no undefined symbols. `docs/BUILD.md` has the exact
 commands and the measured layout.
@@ -130,7 +132,7 @@ answers the remote, writes and re-reads its database through the emulated SPI NO
 
 Working and tested on the host: database, PSI/SI/EIT, demux, DiSEqC framing, NEC
 IR, 64-bit runtime helpers, the formatter, USB backup/upgrade logic, SAT>IP
-protocol, OSD rendering. Eight suites, all passing; writing them found a real
+protocol, OSD primitives/widgets, CH455 segments, menu navigation/PIN/confirm. Ten suites, all passing; writing them found a real
 `running_status` decode bug and a 64-bit division gap that only shows up when the
 image is linked.
 

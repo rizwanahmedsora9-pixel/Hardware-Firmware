@@ -45,8 +45,11 @@ jobs:
       - name: Verify the image
         run: python3 tools/verify_image.py build/llvm/ali_m3510c_fw.elf
 
-      - name: Boot it in the simulator
-        run: node sim/run.mjs --keys 46 --png build/sim-screen.png
+      - name: Boot it in the simulator (Stage 1-4 smoke test)
+        run: make sim-check
+
+      - name: Capture Main Menu screenshot
+        run: node sim/run.mjs --keys 09 --expect-led MENU --png build/sim-screen.png
 
       - name: Upload image and screenshot
         uses: actions/upload-artifact@v4

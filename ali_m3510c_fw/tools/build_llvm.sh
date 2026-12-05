@@ -89,6 +89,12 @@ CFLAGS=(
   -DFW_BUILD_DATE="\"$BUILD_DATE\""
   -ffunction-sections -fdata-sections
 )
+# Optional board overrides without editing tracked sources, e.g.:
+#   EXTRA_CFLAGS="-DIR_DEFAULT_BACKEND=2 -DCH455_LEFTMOST_DIG=0" ./tools/build_llvm.sh
+if [ -n "${EXTRA_CFLAGS:-}" ]; then
+  read -r -a EXTRA_ARR <<< "$EXTRA_CFLAGS"
+  CFLAGS+=("${EXTRA_ARR[@]}")
+fi
 ASFLAGS=(
   --target=$TARGET -march=mips32r2 -msoft-float -mno-abicalls -fno-pic -G 0
   -mno-gpopt -I.
