@@ -1,8 +1,18 @@
-/* IR remote driver: hardware scancode FIFO (0xB8080004/0xB8080008) with safe
- * repeat gating, plus the software NEC edge-timing decoder on GPIO. */
+/* IR remote driver: the M6303 IRC run-length FIFO at 0xB8018100 decodes to NEC
+ * frames, plus the software NEC edge-timing decoder on GPIO. */
 #include "drivers/driver_ir.h"
 #include "drivers/hal_ali3510c.h"
 #include "os/libc_min.h"
+
+#if !defined(__mips__)
+/* Host test builds: the register array is plain memory, so route the IRC FIFO's
+ * byte accesses through the fixture's trap (hal_ali3510c.c). */
+#define IRC_RD(a) hal_host_byte_read((uint32_t)(a))
+#define IRC_WR(a, v) hal_host_byte_write((uint32_t)(a), (uint8_t)(v))
+#else
+#define IRC_RD(a) REG8(a)
+#define IRC_WR(a, v) (REG8(a) = (uint8_t)(v))
+#endif
 
 typedef struct { uint8_t cmd; uint16_t key; } ir_map_t;
 
@@ -54,10 +64,19 @@ static int          s_learn;
 static int          s_last_level = 1;
 static uint32_t     s_edge_ticks;      /* 50 us sampling ticks since the last edge */
 
-/* MMIO hold/repeat tracking. */
+/* MMIO hold/repeat tracking (frames are edge-decoded, so a held key arrives as
+ * NEC repeat frames; this gates their rate). */
 static uint8_t      s_mmio_held;
 static uint8_t      s_mmio_code;
 static uint32_t     s_mmio_next_repeat;
+
+/* RLC reassembly: the FIFO hands out runs (bit7 level, bits6..0 x 8 us). A run
+ * can be split across several FIFO bytes, so the remainder of the current run
+ * is carried here, and a frame is fed to ir_feed_edge() once its last run ends. */
+static uint32_t     s_rlc_left_ticks;  /* ticks left in the current run        */
+static uint8_t      s_rlc_level;       /* its line level                       */
+static int          s_rlc_active;      /* a run is in progress                 */
+static int          s_repeat_pending;  /* a NEC repeat frame arrived           */
 
 static int near(uint32_t actual, uint32_t nominal)
 {
@@ -90,6 +109,7 @@ int ir_key_can_repeat(uint16_t key)
 void ir_reset(void)
 {
     s_state = ST_IDLE;
+    s_repeat_pending = 0;
     s_bits = 0;
     memset(s_bytes, 0, sizeof s_bytes);
 }
@@ -103,8 +123,18 @@ int ir_init(void)
     s_mmio_held = 0;
     s_mmio_code = 0;
     s_mmio_next_repeat = 0;
+    s_rlc_left_ticks = 0;
+    s_rlc_level = 1;
+    s_rlc_active = 0;
     s_backend = IR_DEFAULT_BACKEND;
     REG32(IR_GPIO_DIR) &= ~(1u << IR_GPIO_BIT);      /* GPIO fallback: input */
+    if (s_backend == IR_BACKEND_MMIO || s_backend == IR_BACKEND_BOTH) {
+        /* Run the receiver: IRCCFG bit 7 enables it and bits 1..0 divide the
+         * work clock by 8, giving the 8 us tick the RLC bytes are counted in. */
+        IRC_WR(IR_REG_CFG, IR_CFG_ON);
+        IRC_WR(IR_REG_ACK, IR_STATUS_ERROR);
+        IRC_WR(IR_REG_IER, 0);                       /* polled, no interrupt   */
+    }
     ir_flush();
     return 0;
 }
@@ -124,9 +154,12 @@ void ir_flush(void)
     s_mmio_held = 0;
     /* Drain up to 16 stale FIFO entries in case the controller queued frames
      * during boot or a flash operation; bound the loop against a stuck READY. */
+    s_rlc_left_ticks = 0;
+    s_rlc_level = 1;
+    s_rlc_active = 0;
     if (s_backend == IR_BACKEND_MMIO || s_backend == IR_BACKEND_BOTH) {
-        for (int i = 0; i < 16 && (REG32(IR_REG_STATUS) & IR_STATUS_READY); i++)
-            (void)REG32(IR_REG_SCANCODE);
+        for (int i = 0; i < 64 && IRC_RD(IR_REG_STATUS); i++)
+            (void)IRC_RD(IR_REG_SCANCODE);
     }
 }
 
@@ -190,7 +223,8 @@ int ir_feed_edge(int level, uint32_t duration_us)
                 memset(s_bytes, 0, sizeof s_bytes);
             } else if (near(duration_us, NEC_REPEAT_SPACE)) {
                 s_ok++;
-                s_state = ST_END;          /* repeat frame: no payload */
+                s_repeat_pending = 1;      /* repeat frame: no payload */
+                s_state = ST_END;
             } else {
                 s_bad++; ir_reset();
             }
@@ -240,53 +274,92 @@ int ir_feed_edge(int level, uint32_t duration_us)
     return 0;
 }
 
-/* Hardware IR block: poll status at 0xB8080004, read scancode at 0xB8080008. */
-static int poll_mmio(ir_event_t *ev)
+/* One complete NEC frame decoded by ir_feed_edge(): map it, apply the repeat
+ * policy and hand it back to the caller. */
+static int emit_frame(ir_event_t *ev, uint8_t addr, uint8_t cmd, int repeat)
 {
-    uint32_t st = REG32(IR_REG_STATUS);
-    if (!(st & IR_STATUS_READY)) {
-        s_mmio_held = 0;                 /* key released / FIFO empty */
-        return 0;
-    }
-
-    uint8_t code = (uint8_t)(REG32(IR_REG_SCANCODE) & 0xFFu);
-    if (st & IR_STATUS_ERROR) {
-        s_bad++;
-        s_mmio_held = 0;
-        return 0;
-    }
-
-    uint16_t key = ir_map_scancode(code);
-    uint32_t now = hal_millis();
-    int repeat = 0;
-
-    if (s_mmio_held && s_mmio_code == code) {
-        /* Same code still present: either a held key on a level-latched block
-         * or a hardware repeat frame. Gate it so OK/EXIT/MENU never repeat and
-         * navigation repeats at a controlled rate. */
-        if (!ir_key_can_repeat(key) || (int32_t)(now - s_mmio_next_repeat) < 0)
-            return 0;
-        repeat = 1;
-        s_mmio_next_repeat = now + IR_REPEAT_RATE_MS;
-        s_ok++;
-    } else {
-        s_mmio_held = 1;
-        s_mmio_code = code;
-        s_mmio_next_repeat = now + IR_REPEAT_DELAY_MS;
-        s_ok++;
-    }
-
+    uint16_t key = ir_map_scancode(cmd);
     if (s_learn)
-        hal_printf("[ir] mmio scancode 0x%02X -> %s%s\n",
-                   code, ir_key_name(key), repeat ? " (repeat)" : "");
-
+        hal_printf("[ir] nec addr 0x%02X cmd 0x%02X -> %s%s\n",
+                   addr, cmd, ir_key_name(key), repeat ? " (repeat)" : "");
     if (ev) {
-        ev->addr = 0;
-        ev->cmd = code;
+        ev->addr = addr;
+        ev->cmd = cmd;
         ev->key = key;
         ev->repeat = (uint8_t)repeat;
     }
     return 1;
+}
+
+/* Hardware IR receiver: the M6303 IRC's run-length FIFO at 0xB8018100.
+ * Each FIFO byte is one run: bit 7 the line level (1 = space / line idle,
+ * 0 = carrier burst), bits 6..0 a count of 8 us ticks. Runs longer than 127
+ * ticks arrive as several bytes of the same level, so they are accumulated.
+ * A run is handed to ir_feed_edge() when the level changes; the 32nd bit's
+ * space completes the frame, and the trailing idle space closes it. This
+ * shares the NEC timing decoder (tolerance and complement checks) with the
+ * GPIO fallback instead of trusting a hardware-decoded scancode. */
+static int poll_mmio(ir_event_t *ev)
+{
+    int decoded = 0;
+    uint32_t budget = 256;                   /* a full NEC frame is ~135 runs */
+
+    while (!decoded && budget-- && IRC_RD(IR_REG_STATUS)) {
+        uint8_t b = IRC_RD(IR_REG_SCANCODE);
+        uint8_t level = (uint8_t)((b & IR_RLC_LEVEL) ? 1u : 0u);
+        uint32_t ticks = (uint32_t)(b & 0x7Fu);
+
+        if (s_rlc_active && level == s_rlc_level) {
+            s_rlc_left_ticks += ticks;       /* same run, next slice           */
+            continue;
+        }
+        if (s_rlc_active) {                  /* the run ended: decode it       */
+            decoded = ir_feed_edge(s_rlc_level, s_rlc_left_ticks * IR_RLC_TICK_US);
+            s_rlc_left_ticks = 0;
+        }
+        s_rlc_level = level;
+        s_rlc_active = 1;
+        s_rlc_left_ticks = ticks;
+
+        /* An inter-frame idle (longer than the 4.5 ms lead space) retires the
+         * frame, so a press that ends without one leaves no partial state. */
+        if (level && s_rlc_left_ticks * IR_RLC_TICK_US > NEC_LEAD_SPACE * 2u) {
+            s_rlc_active = 0;
+            s_rlc_left_ticks = 0;
+            ir_reset();
+        }
+    }
+
+    /* Acknowledge the receiver so it re-arms. Bit 1 here means "frame received"
+     * (the FIFO is ready), not an error: a frame is only ever *rejected* by the
+     * NEC timing/complement check, which counts itself in s_bad. */
+    uint8_t st = IRC_RD(IR_REG_ACK);
+    if (st) IRC_WR(IR_REG_ACK, st);
+    uint32_t now = hal_millis();
+
+    if (decoded) {
+        /* A full 32-bit frame is a distinct physical press, even when the same
+         * key is pressed twice in quick succession: it carries a payload, so it
+         * can never be a held-button repeat. No time gate here. */
+        s_mmio_held = 1;
+        s_mmio_code = s_last_cmd;
+        s_mmio_next_repeat = now + IR_REPEAT_DELAY_MS;
+        s_ok++;
+        return emit_frame(ev, s_last_addr, s_last_cmd, 0);
+    }
+
+    /* A NEC repeat frame (leader + 2.25 ms space, no payload) only exists for a
+     * button that is still held: repeat navigation keys at a controlled rate and
+     * never let OK/EXIT/MENU/digits double-fire. */
+    if (s_repeat_pending) {
+        s_repeat_pending = 0;
+        uint16_t key = ir_map_scancode(s_last_cmd);
+        if (!s_mmio_held || !ir_key_can_repeat(key) || (int32_t)(now - s_mmio_next_repeat) < 0)
+            return 0;
+        s_mmio_next_repeat = now + IR_REPEAT_RATE_MS;
+        return emit_frame(ev, s_last_addr, s_last_cmd, 1);
+    }
+    return 0;
 }
 
 /* Software NEC fallback: sample in short slices (<= 4 ms) so a 68 ms NEC frame

@@ -2,6 +2,34 @@
 #include "os/osal.h"
 #include "os/libc_min.h"
 
+#if !defined(__mips__)
+/* Host fixtures: the register array is plain storage, so a peripheral whose
+ * reads have side effects registers a byte-access hook here (see the header). */
+static uint32_t          s_trap_base, s_trap_len;
+static hal_host_read_fn  s_trap_rd;
+static hal_host_write_fn s_trap_wr;
+
+void hal_host_register_trap(uint32_t base, uint32_t len,
+                            hal_host_read_fn rd, hal_host_write_fn wr)
+{
+    s_trap_base = base; s_trap_len = len; s_trap_rd = rd; s_trap_wr = wr;
+}
+
+uint8_t hal_host_byte_read(uint32_t addr);
+uint8_t hal_host_byte_read(uint32_t addr)
+{
+    if (s_trap_rd && addr - s_trap_base < s_trap_len) return s_trap_rd(addr);
+    return *((volatile uint8_t *)g_host_regs + HOST_BYTE_OFF(addr));
+}
+
+void hal_host_byte_write(uint32_t addr, uint8_t v);
+void hal_host_byte_write(uint32_t addr, uint8_t v)
+{
+    if (s_trap_wr && addr - s_trap_base < s_trap_len) { s_trap_wr(addr, v); return; }
+    *((volatile uint8_t *)g_host_regs + HOST_BYTE_OFF(addr)) = v;
+}
+#endif
+
 /* The 24KEc counter runs at half the core clock. */
 #define COUNT_HZ        (BOARD_CPU_MHZ * 1000000u / 2u)
 #define COUNT_PER_MS    (COUNT_HZ / 1000u)
@@ -74,8 +102,8 @@ void hal_putc(char c)
     if (!s_console_ok) return;
     /* Bounded wait: a wrong UART mapping must not hang the boot. */
     for (uint32_t spin = 0; spin < 200000u; spin++) {
-        if (REG32(UART0_STAT) & UART0_TX_READY) {
-            REG32(UART0_DATA) = (uint32_t)(uint8_t)c;
+        if (REG8(UART0_STAT) & UART0_TX_READY) {
+            REG8(UART0_DATA) = (uint8_t)c;
             return;
         }
     }
@@ -97,8 +125,8 @@ void hal_printf(const char *fmt, ...)
 
 int hal_getc(void)
 {
-    if (!(REG32(UART0_STAT) & UART0_RX_READY)) return -1;
-    return (int)(REG32(UART0_DATA) & 0xFFu);
+    if (!(REG8(UART0_STAT) & UART0_RX_READY)) return -1;
+    return (int)REG8(UART0_DATA);
 }
 
 uint32_t hal_millis(void)

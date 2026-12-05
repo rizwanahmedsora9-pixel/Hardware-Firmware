@@ -26,10 +26,34 @@ const R_STRAP = 0x070;
 const R_WDT_CTRL = 0x18500;
 const R_WDT_TRIG = 0x18504;
 const R_UART_DATA = 0x18300;
-const R_UART_STAT = 0x18304;
+const R_UART_STAT = 0x18305;      // 16550 LSR (byte): bit5 THRE, bit0 DR
 const R_OSD_ENABLE = 0x5000;
 const R_OSD_FB_ADDR = 0x5004;
 const R_OSD_STRIDE = 0x5008;
+/* NEC frame in the IRC's run-length code, byte for byte the way the receiver
+ * fills its FIFO (and how AliSimulator's ir_remote.nec_rlc() does it): a run is
+ * (0x80 if level else 0) | ticks, level 1 = space/idle, tick = 8 us. */
+function necRlc(addr, cmd) {
+    const runs = [];
+    const run = (level, us) => {
+        let ticks = Math.max(1, Math.round(us / IR_RLC_TICK_US));
+        while (ticks > 0) { const n = Math.min(ticks, 0x7f); runs.push((level ? 0x80 : 0) | n); ticks -= n; }
+    };
+    run(1, 20000);                     // idle, so a previous frame retires
+    run(0, 9000); run(1, 4500);        // NEC leader
+    for (const byte of [addr & 0xff, (~addr) & 0xff, cmd & 0xff, (~cmd) & 0xff])
+        for (let bit = 0; bit < 8; bit++) { run(0, 560); run(1, ((byte >> bit) & 1) ? 1690 : 560); }
+    run(0, 560);                       // stop mark
+    run(1, 20000);                     // trailing idle
+    return runs;
+}
+
+const R_IR_CFG        = 0x18100;  // M6303 IRC: IRCCFG, bit7 = running
+const R_IR_FIFO_COUNT = 0x18101;  // M6303 IRC: RLC bytes available
+const R_IR_FIFO_DATA  = 0x18108;  // M6303 IRC: RLC byte, read-to-pop
+const R_IR_ACK        = 0x18107;  // M6303 IRC: interrupt status, write-1-to-clear
+const R_IR_IER        = 0x18106;  // M6303 IRC: interrupt enables
+const IR_RLC_TICK_US  = 8;        // IRC work clock
 const R_IR_DATA = 0x2e004;      // NEC GPIO fallback pin (bit 7)
 const R_IR_DIR = 0x2e000;
 const R_SPI_CFG = 0x098;
@@ -73,7 +97,7 @@ export class Machine {
 
         /* IR receiver: hardware scancode FIFO at 0xB8080004/8 (primary path) plus
          * the NEC GPIO waveform generator for the fallback decoder. */
-        this.ir = { level: 1, queue: [], pos: 0, holdSamples: 0, decoder: opts.onIr, fifo: [] };
+        this.ir = { level: 1, queue: [], pos: 0, holdSamples: 0, decoder: opts.onIr, fifo: [], status: 0, ier: 0, cfg: 0 };
         this.irIdleBit = 1;              // what an idle (no remote) line reads as
         this.lastIrCmd = -1;
         this.irKeysQueued = 0;
@@ -217,20 +241,37 @@ export class Machine {
     /* --- SoC registers --------------------------------------------------- */
 
     readSoc(off, width) {
+        /* Byte registers first: the firmware reads the UART's LSR and the IRC's
+         * FIFO count / data as single bytes (they sit at odd offsets), so a
+         * word-only model would answer 0 and look exactly like a dead UART. */
+        if (width === 8) {
+            switch (off) {
+            case R_UART_DATA: return this.rx.length ? this.rx.shift() : 0;
+            case R_UART_STAT: return 0x20 | (this.rx.length ? 0x01 : 0);
+            case R_IR_CFG: return (this.ir.cfg & 0x80) | 0x03;
+            case R_IR_FIFO_COUNT: return Math.min(this.ir.fifo.length, 0xff);
+            case R_IR_FIFO_DATA: return this.ir.fifo.length ? this.ir.fifo.shift() : 0;
+            case R_IR_ACK: return this.ir.status;
+            case R_IR_IER: return this.ir.ier;
+            default: return (this.readSoc(off & ~3, 32) >>> ((off & 3) * 8)) & 0xff;
+            }
+        }
+        if (width === 16) return (this.readSoc(off & ~3, 32) >>> ((off & 2) * 8)) & 0xffff;
         if (width !== 32) return 0;
 
         switch (off) {
         case R_SOC_ID: return (CHIP_ID << 16) | 0x00;
         case R_STRAP: return 0x03000180;                 /* DRAM size code + clock bits */
-        case R_UART_STAT: return 0x20 | (this.rx.length ? 0x01 : 0);
+        case R_UART_STAT: return 0x20 | (this.rx.length ? 0x01 : 0);   // LSR byte
         case R_UART_DATA: return this.rx.length ? this.rx.shift() : 0;
         case R_SPI_STATUS: return 0;                     /* never busy, never WIP */
         case R_SPI_DATA: return this.spi.data | 0;
         case R_IR_DATA: return this.sampleIr() << 7;
-        case R_IR_STATUS:
-            return this.ir.fifo.length ? 0x01 : 0x00;
-        case R_IR_SCANCODE:
-            return this.ir.fifo.length ? this.ir.fifo.shift() : 0;
+        case R_IR_CFG: return (this.ir.cfg & 0x80) | 0x03;   /* bit7 run, /8 clock */
+        case R_IR_FIFO_COUNT: return this.ir.fifo.length;
+        case R_IR_FIFO_DATA: return this.ir.fifo.length ? this.ir.fifo.shift() : 0;
+        case R_IR_ACK: return this.ir.status;
+        case R_IR_IER: return this.ir.ier;
         case R_CH455_STAT: return 0;     /* mailbox always idle */
         case R_CH455_DATA: return this.regs[off >>> 2];
         case R_OSD_ENABLE: return this.regs[off >>> 2];
@@ -239,11 +280,30 @@ export class Machine {
     }
 
     writeSoc(off, v, width) {
+        if (width === 8) {
+            switch (off) {
+            case R_UART_DATA: this.uartByte(v & 0xff); return;
+            case R_IR_CFG: this.ir.cfg = v & 0xff; return;
+            case R_IR_ACK: this.ir.status &= ~(v & 0xff); return;   /* write 1 to clear */
+            case R_IR_IER: this.ir.ier = v & 0xff; return;
+            default: return;
+            }
+        }
         if (width !== 32) return;
 
         switch (off) {
         case R_UART_DATA:
             this.uartByte(v & 0xff);
+            return;
+
+        case R_IR_CFG:
+            this.ir.cfg = v & 0xff;             /* bit7 starts the receiver */
+            return;
+        case R_IR_ACK:
+            this.ir.status &= ~(v & 0xff);      /* write 1 to clear */
+            return;
+        case R_IR_IER:
+            this.ir.ier = v & 0xff;
             return;
 
         case R_OSD_ENABLE:
@@ -403,10 +463,19 @@ export class Machine {
 
     /* --- IR: scancode FIFO + NEC frame generator -------------------------- */
 
-    /** Inject a decoded key scancode into the hardware FIFO at 0xB8080004/8. */
-    queueKey(cmd) {
-        if (this.ir.fifo.length >= 16) this.ir.fifo.shift();
-        this.ir.fifo.push(cmd & 0xff);
+    /** Inject a key press as the NEC frame the IR receiver would receive:
+     * run-length-coded bytes at 0xB8018108 (bit7 = line level, bits6..0 x 8 us),
+     * queued with the idle timeout flagged in the status register. */
+    queueKey(cmd, addr = 0x00) {
+        if (!(this.ir.cfg & 0x80)) {       /* receiver off: the frame is lost */
+            this.irKeysDropped = (this.irKeysDropped || 0) + 1;
+            return;
+        }
+        for (const b of necRlc(addr, cmd & 0xff)) {
+            if (this.ir.fifo.length >= 1024) this.ir.fifo.shift();
+            this.ir.fifo.push(b);
+        }
+        this.ir.status |= 0x02;            /* bit1: frame received (idle timeout) */
         this.lastIrCmd = cmd & 0xff;
         this.irKeysQueued++;
     }

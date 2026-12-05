@@ -1,5 +1,6 @@
 /* Hosted test for IR input: NEC edge-timing decoder (synthetic timings) AND the
- * SoC hardware scancode FIFO at 0xB8080004 / 0xB8080008 (via the host reg mock).
+ * the SoC's M6303 IR receiver, whose run-length FIFO at 0xB8018101/0xB8018108
+ * feeds the same NEC edge decoder as the GPIO fallback (via the host reg mock).
  *
  * Covers: verified spec scancodes (MENU 0x09, UP 0x40, DOWN 0x19, OK 0x44,
  * EXIT 0x45), complement rejection, 10% timing jitter, repeat frames, MMIO
@@ -50,54 +51,165 @@ static void test_spec_scancodes(void)
     CHECK(ir_key_can_repeat(KEY_EXIT) == 0);
 }
 
+/* Mock IRC receive FIFO. The host register array is plain storage, so the
+ * read-to-pop / write-1-to-clear behaviour of 0xB8018101..8 is supplied by a
+ * trap installed with hal_host_register_trap() (drivers/hal_ali3510c.c). */
+#define MOCK_FIFO_BYTES 4096u                   /* a NEC frame is ~135 bytes */
+static uint8_t  mock_fifo[MOCK_FIFO_BYTES];
+static uint32_t mock_len, mock_pos, mock_status, mock_overflow;
+
+static uint8_t mock_ir_read(uint32_t addr)
+{
+    switch (addr - IR_MMIO_BASE) {
+    case 0x01: return (uint8_t)(mock_len - mock_pos);
+    case 0x08: return mock_pos < mock_len ? mock_fifo[mock_pos++] : 0;
+    case 0x07: return (uint8_t)mock_status;
+    default:   return 0;
+    }
+}
+
+static void mock_ir_write(uint32_t addr, uint8_t v)
+{
+    if (addr - IR_MMIO_BASE == 0x07) mock_status &= (uint32_t)~v;   /* write 1 to clear */
+}
+
+static void ir_mock_install(void)
+{
+    hal_host_register_trap(IR_MMIO_BASE, 0x20, mock_ir_read, mock_ir_write);
+}
+
+static void ir_mock_rlc_reset(void)
+{
+    mock_len = mock_pos = 0;
+    mock_status = 0;
+    mock_overflow = 0;
+    ir_flush();
+}
+
+/* One run at `level` for `us`, split into 127-tick bytes like the hardware. */
+static void ir_mock_rlc(int level, uint32_t us)
+{
+    uint32_t ticks = (us + 4u) / 8u;                 /* 8 us per tick */
+    if (ticks == 0) ticks = 1;
+    while (ticks) {
+        uint32_t n = ticks > 0x7Fu ? 0x7Fu : ticks;
+        if (mock_len >= MOCK_FIFO_BYTES) { mock_overflow++; return; }
+        mock_fifo[mock_len++] = (uint8_t)((level ? 0x80u : 0u) | n);
+        mock_status |= 0x02u;                       /* frame received */
+        ticks -= n;
+    }
+}
+
+/* Queue one NEC frame into the mock IRC FIFO the way the hardware receiver
+ * does: run-length bytes, bit7 the line level, bits6..0 a count of 8 us ticks. */
+static void push_nec(uint8_t addr, uint8_t cmd)
+{
+    uint32_t pattern[4] = { addr, (uint8_t)~addr, cmd, (uint8_t)~cmd };
+    ir_mock_rlc(1, 20000);                /* idle before the frame             */
+    ir_mock_rlc(0, 9000);                 /* leader mark                       */
+    ir_mock_rlc(1, 4500);                 /* leader space                      */
+    for (int b = 0; b < 4; b++) {
+        for (int bit = 0; bit < 8; bit++) {
+            ir_mock_rlc(0, 560);
+            ir_mock_rlc(1, ((pattern[b] >> bit) & 1u) ? 1690u : 560u);
+        }
+    }
+    ir_mock_rlc(0, 560);                  /* stop mark                         */
+    ir_mock_rlc(1, 20000);                /* trailing idle: retires the frame  */
+}
+
+/* A held button's NEC repeat frame: leader, 2.25 ms space, stop mark. */
+static void push_nec_repeat(void)
+{
+    ir_mock_rlc(1, 20000);
+    ir_mock_rlc(0, 9000);
+    ir_mock_rlc(1, 2250);
+    ir_mock_rlc(0, 560);
+    ir_mock_rlc(1, 20000);
+}
+
 static void test_mmio_fifo(void)
 {
     ir_init();
     ir_set_backend(IR_BACKEND_MMIO);
+    ir_mock_rlc_reset();
 
-    /* CH455 at 0xB8070004 and IR status at 0xB8080004 must be distinct words. */
+    /* The CH455 mailbox and the IR receiver must be distinct register blocks. */
     REG32(CH455_MMIO_DATA) = 0x1234u;
-    REG32(IR_REG_STATUS) = 0;
+    REG8(IR_REG_STATUS) = 0;
     CHECK(REG32(CH455_MMIO_DATA) == 0x1234u);
+    CHECK(IR_REG_STATUS == (0xB8018100UL + 0x01UL));      /* M6303 IRC, not 0xB8080004 */
+    CHECK(IR_REG_SCANCODE == (0xB8018100UL + 0x08UL));
 
     ir_event_t ev;
     memset(&ev, 0, sizeof ev);
 
-    /* Press MENU (0x09): delivered once; holding it must NOT repeat. */
-    REG32(IR_REG_SCANCODE) = 0x09u;
-    REG32(IR_REG_STATUS) = IR_STATUS_READY;
+    /* MENU (0x09) decodes from run lengths and is delivered exactly once. */
+    push_nec(0x00, 0x09);
     CHECK(ir_poll(&ev) == 1);
     CHECK(ev.cmd == 0x09u && ev.key == KEY_MENU && ev.repeat == 0);
-    CHECK(ir_poll(&ev) == 0);                  /* latched MENU is suppressed */
+    CHECK(ir_poll(&ev) == 0);                  /* FIFO drained: nothing left   */
 
-    /* Release, then DOWN (0x19), release, then EXIT (0x45). */
-    REG32(IR_REG_STATUS) = 0;
-    CHECK(ir_poll(&ev) == 0);
-    REG32(IR_REG_SCANCODE) = 0x19u;
-    REG32(IR_REG_STATUS) = IR_STATUS_READY;
+    /* The same key pressed again is a *second* press, not a repeat: a full
+     * 32-bit frame carries a payload, so no time gate may swallow it. */
+    push_nec(0x00, 0x09);
+    CHECK(ir_poll(&ev) == 1 && ev.cmd == 0x09u && ev.repeat == 0);
+
+    /* DOWN (0x19) and EXIT (0x45) decode the same way. */
+    push_nec(0x00, 0x19);
     CHECK(ir_poll(&ev) == 1 && ev.key == KEY_DOWN);
-
-    REG32(IR_REG_STATUS) = 0;
-    CHECK(ir_poll(&ev) == 0);
-    REG32(IR_REG_SCANCODE) = 0x45u;
-    REG32(IR_REG_STATUS) = IR_STATUS_READY;
+    push_nec(0x00, 0x45);
     CHECK(ir_poll(&ev) == 1 && ev.key == KEY_EXIT);
 
-    /* Error flag: counted as bad frame, never delivered as a key. */
-    REG32(IR_REG_STATUS) = 0;
-    (void)ir_poll(&ev);
-    uint32_t bad0 = ir_frames_bad();
-    REG32(IR_REG_SCANCODE) = 0x44u;
-    REG32(IR_REG_STATUS) = IR_STATUS_READY | IR_STATUS_ERROR;
-    CHECK(ir_poll(&ev) == 0);
-    CHECK(ir_frames_bad() == bad0 + 1u);
+    /* A held DOWN sends NEC repeat frames: they repeat at the gated rate. */
+    ir_init();
+    ir_mock_rlc_reset();
+    push_nec(0x00, 0x19);
+    CHECK(ir_poll(&ev) == 1 && ev.key == KEY_DOWN && ev.repeat == 0);
+    push_nec_repeat();
+    CHECK(ir_poll(&ev) == 0);                  /* inside the 380 ms delay      */
 
-    REG32(IR_REG_STATUS) = 0;
+    /* ...but a held MENU never repeats, however many repeat frames arrive. */
+    ir_init();
+    ir_mock_rlc_reset();
+    push_nec(0x00, 0x09);
+    CHECK(ir_poll(&ev) == 1 && ev.key == KEY_MENU);
+    push_nec_repeat();
+    CHECK(ir_poll(&ev) == 0);
+
+    /* Corrupt complement byte: rejected as noise, never delivered as a key. */
+    ir_init();
+    ir_mock_rlc_reset();
+    uint32_t bad0 = ir_frames_bad();
+    ir_mock_rlc(1, 20000); ir_mock_rlc(0, 9000); ir_mock_rlc(1, 4500);
+    {   /* address, then a WRONG ~address: the complement check must catch it */
+        uint32_t pattern[4] = { 0x00u, 0x5Au, 0x44u, (uint8_t)~0x44u };
+        for (int b = 0; b < 4; b++)
+            for (int bit = 0; bit < 8; bit++) {
+                ir_mock_rlc(0, 560);
+                ir_mock_rlc(1, ((pattern[b] >> bit) & 1u) ? 1690u : 560u);
+            }
+    }
+    ir_mock_rlc(0, 560); ir_mock_rlc(1, 20000);
+    CHECK(ir_poll(&ev) == 0);
+    CHECK(ir_frames_bad() > bad0);
+
+    /* The IRC's "frame received" status bit is acknowledged, never mistaken for
+     * an error: an empty FIFO with the bit set must not invent a key. */
+    bad0 = ir_frames_bad();
+    mock_status = IR_STATUS_ERROR;
+    CHECK(ir_poll(&ev) == 0);
+    CHECK(ir_frames_bad() == bad0);
+    CHECK(mock_status == 0);                   /* write-1-to-clear took it */
+
+    ir_mock_rlc_reset();
+    CHECK(mock_overflow == 0);                 /* the fixture never dropped a byte */
     REG32(CH455_MMIO_DATA) = 0;
 }
 
 int main(void)
 {
+    ir_mock_install();
     test_spec_scancodes();
     test_mmio_fifo();
 

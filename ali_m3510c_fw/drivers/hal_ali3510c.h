@@ -37,6 +37,16 @@ extern volatile uint32_t g_host_regs[HOST_REG_WORDS];
 #define REG32(a)            (g_host_regs[HOST_REG_IDX(a)])
 #define REG16(a)            (*(volatile uint16_t *)((volatile uint8_t *)g_host_regs + (HOST_BYTE_OFF(a) & ~(uintptr_t)1u)))
 #define REG8(a)             (*((volatile uint8_t *)g_host_regs + HOST_BYTE_OFF(a)))
+
+/* Test seam: a fixture that needs read-to-pop / write-1-to-clear semantics
+ * (the IR controller's FIFO) installs handlers with hal_host_register_trap().
+ * Target builds have no such hook -- the real peripheral does this itself. */
+typedef uint8_t (*hal_host_read_fn)(uint32_t addr);
+typedef void    (*hal_host_write_fn)(uint32_t addr, uint8_t value);
+void    hal_host_register_trap(uint32_t base, uint32_t len,
+                               hal_host_read_fn rd, hal_host_write_fn wr);
+uint8_t hal_host_byte_read(uint32_t addr);
+void    hal_host_byte_write(uint32_t addr, uint8_t value);
 #endif
 
 /* Cached <-> uncached aliasing for the MIPS32 segments:
@@ -56,10 +66,15 @@ static inline uint16_t hal_soc_chip_id(void) { return (uint16_t)(REG32(SOC_ID_RE
 static inline uint8_t  hal_soc_rev_id(void)  { return (uint8_t)(REG32(SOC_ID_REG) & 0xFFu); }
 static inline uint32_t hal_soc_straps(void)  { return REG32(SOC_STRAP_REG); }
 
-/* --- Console UART (verified address; register layout per ALi M36xx notes) */
+/* --- Console UART: a 16550 at 0xB8018300 --------------------------------
+ * THR/RBR at +0, IER +1, IIR/FCR +2, LCR +3, MCR +4, LSR +5, MSR +6, SCR +7.
+ * The line-status register is a BYTE at +5 (bit5 THRE, bit6 TEMT, bit0 DR);
+ * reading it as a word at +4 returns 0 for ever and, at +5, is an unaligned
+ * word load that traps on this core. Cross-checked against AliSimulator's
+ * 16550 model (docs/VERIFICATION-ALISIMULATOR.md). */
 #define UART0_BASE          0xB8018300UL
-#define UART0_DATA          (UART0_BASE + 0x00UL)
-#define UART0_STAT          (UART0_BASE + 0x04UL)   /* bit5 = TX ready, bit0 = RX ready */
+#define UART0_DATA          (UART0_BASE + 0x00UL)   /* THR (write) / RBR (read) */
+#define UART0_STAT          (UART0_BASE + 0x05UL)   /* LSR: bit5 THRE, bit0 DR - byte access */
 #define UART0_TX_READY      0x20u
 #define UART0_RX_READY      0x01u
 

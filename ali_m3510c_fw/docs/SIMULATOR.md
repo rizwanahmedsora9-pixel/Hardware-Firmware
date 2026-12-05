@@ -93,7 +93,10 @@ Useful `sim/run.mjs` flags:
 - `--expect-led TEXT` — exit 5 unless the CH455 segments decode to `TEXT`.
 - `--post-insns N` — run N extra instructions after the last key, then finish the
   in-flight redraw before saving (used to capture a mid-sweep blind scan).
-- `--nec` — inject NEC GPIO waveforms instead of MMIO FIFO entries.
+- `--nec` — inject NEC GPIO waveforms instead of MMIO FIFO entries. Requires an
+  image built with the GPIO decoder enabled (`EXTRA_CFLAGS="-DIR_DEFAULT_BACKEND=2"
+  ./tools/build_llvm.sh`); against the default MMIO-only image the key is correctly
+  never consumed and the run exits 4.
 - Exit 4 means an injected key was never consumed by the firmware's `task_ir`.
 
 ## What it has already caught
