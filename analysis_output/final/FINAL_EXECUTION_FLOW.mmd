@@ -1,0 +1,14 @@
+flowchart TD
+ A[VERIFIED Original ABS and 13 linked records] --> B[VERIFIED Host loader and C3503 profile]
+ B --> C[VERIFIED Host boot-ROM copy to SRAM and initial PC/SP]
+ C --> D[VERIFIED Unicorn bootloader execution]
+ D --> E[VERIFIED Host-assisted LZMA hook into RAM]
+ E --> F[VERIFIED Guest maincode entry callback]
+ F --> G[VERIFIED zero-store instruction callbacks and exit]
+ G --> H[VERIFIED bounded post-zero call/store callbacks]
+ H --> I[UNKNOWN full memory init, OSAL, tasks and scheduler]
+ I -.-> J[UNKNOWN first framebuffer write and OSD routines]
+ D --> K[VERIFIED separate fast-mode run with GMA and GE model]
+ K --> L[VERIFIED periodically sampled nonblank simulator image]
+ J -. unknown relation .-> L
+ L --> M[NOT TESTED physical receiver]

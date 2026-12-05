@@ -1,0 +1,3 @@
+mode,main_crc_rom,startup_100k,zero_exit_a0,three_output_hashes,baseline_first_nonblack_estimate,baseline_final_pc,evidence
+default,4e435243,matches strict,0x80d4b278,match strict,85000000,0x801c2958,phase3/crc_comparison.md; phase4/default_zero_fill.json
+strict,5bcd77fe,matches default,0x80d4b278,match default,95000000,0x801c2588,phase3/crc_comparison.md; phase4/strict_zero_fill.json
