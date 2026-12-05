@@ -150,6 +150,12 @@ def main(argv: list[str]) -> int:
               "_dma_end does not match the end of the DMA window")
         check(sym("_stack_top") == STACK_TOP,
               f"_stack_top 0x{sym('_stack_top'):08X} != 0x{STACK_TOP:08X}")
+        stack_limit, stack_reserve = sym("_stack_limit"), sym("_stack_reserve")
+        check(stack_limit is not None and stack_reserve == 0x10000 and
+              stack_limit == STACK_TOP - stack_reserve,
+              "stack reserve symbols are missing or inconsistent")
+        if stack_limit is not None:
+            check(be <= stack_limit, ".bss overlaps the reserved stack")
         check(sym("_start") == info["entry"],
               f"_start 0x{sym('_start'):08X} is not the entry point — the "
               "bootloader would jump past the stack setup")

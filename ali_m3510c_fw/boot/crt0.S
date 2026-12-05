@@ -1,7 +1,8 @@
 /* ALi M3510C entry point.
- * The vendor bootloader jumps here with: interrupts disabled, DRAM initialised,
- * I-cache state undefined, sp/gp meaningless. Nothing may run before the stack
- * exists, so every instruction below is register-only. */
+ * Do not rely on inherited interrupt, stack, or global-pointer state. The
+ * emulator trace observes vendor execution at 0x80000200 after decompression;
+ * it does not establish the handover contract on physical hardware. RAM must
+ * already be accessible. Nothing uses a stack before the code sets one. */
     .set    noreorder
     .set    noat
     .section .text.start, "ax"

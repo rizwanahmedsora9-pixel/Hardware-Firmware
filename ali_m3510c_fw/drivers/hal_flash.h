@@ -19,7 +19,8 @@
 #define FLASH_PAGE_SIZE     0x00000100UL
 #define FLASH_SECTOR_COUNT  (FLASH_TOTAL_SIZE / FLASH_SECTOR_SIZE)
 
-/* Partition map (spec §1, matches the observed dump). */
+/* Flat-layout project map only. It does NOT match the supplied vendor chunk
+ * chain (maincode header at 0x022000): see docs/BRINGUP.md. */
 #define PART_BOOTLOADER     0x000000UL
 #define PART_MAINCODE       0x020000UL
 #define PART_MAINCODE_SIZE  0x00380000UL
