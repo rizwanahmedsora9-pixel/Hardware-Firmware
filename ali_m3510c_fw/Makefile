@@ -30,12 +30,12 @@ SIZE    := $(CROSS)size
 BUILD   := build
 TARGET  := $(BUILD)/ali_m3510c_fw
 
-CFLAGS  := -EL -march=24kec -mtune=24kec -msoft-float -ffreestanding -nostdlib \
+CFLAGS  := -EL -march=24kec -mtune=24kec -mabi=32 -msoft-float -ffreestanding -nostdlib \
            -fno-builtin -mno-abicalls -fno-pic -G 0 -O2 -Wall -Wextra -Werror \
            -std=c99 -I. -Ios -Idrivers -Iapp -Inet -ffunction-sections -fdata-sections \
            -DFW_BUILD_DATE='"$(BUILD_DATE)"'
-ASFLAGS := -EL -march=24kec -mtune=24kec -msoft-float -mno-abicalls -fno-pic -G 0 -I.
-LDFLAGS := -EL -march=24kec -nostdlib -T linker.ld -Wl,--gc-sections \
+ASFLAGS := -EL -march=24kec -mtune=24kec -mabi=32 -msoft-float -mno-abicalls -fno-pic -G 0 -I.
+LDFLAGS := -EL -march=24kec -mabi=32 -nostdlib -T linker.ld -Wl,--gc-sections \
            -Wl,-Map=$(BUILD)/fw.map,--cref
 
 # Host verification flags: same warning policy, no MIPS-specific options.
@@ -55,7 +55,7 @@ HOST_TESTS := db demux ir si int64 libc usb sat2ip osd menu
 # Full UI stack (everything except main.c) for graphics + menu engine host tests.
 UI_SRCS := $(filter-out main.c,$(SRCS))
 
-.PHONY: all llvm llvm-4mb verify abs alisim full sim sim-check flash ota ota-llvm ota-check check test preview font flags clean
+.PHONY: all llvm llvm-4mb verify abs alisim full sim sim-check flash ota ota-llvm ota-check check test linker-check preview font flags clean
 
 all: $(TARGET).bin
 
@@ -177,6 +177,10 @@ check:
 test: $(addprefix $(BUILD)/test_,$(HOST_TESTS))
 	@for t in $(HOST_TESTS); do echo "== $$t"; $(BUILD)/test_$$t || exit 1; done
 	@echo "test: all host tests passed"
+
+# Requires zig cc; exercises both successful and deliberately failing links.
+linker-check:
+	python3 tests/test_linker_guards.py
 
 $(BUILD)/test_osd $(BUILD)/test_menu: $(BUILD)/test_%: tests/host_test_%.c $(UI_SRCS)
 	@mkdir -p $(BUILD)

@@ -80,7 +80,7 @@ echo "build date: $BUILD_DATE"
 #   -DFW_BUILD_D.  __DATE__ is rejected under -Werror=date-time; the date is a build
 #                  input instead, which also keeps the build reproducible.
 CFLAGS=(
-  --target=$TARGET -march=mips32r2
+  --target=$TARGET -march=mips32r2 -mabi=32
   -msoft-float -ffreestanding -nostdlib -fno-builtin
   -mno-abicalls -fno-pic -G 0 -mno-gpopt
   -fno-unwind-tables -fno-asynchronous-unwind-tables
@@ -96,11 +96,11 @@ if [ -n "${EXTRA_CFLAGS:-}" ]; then
   CFLAGS+=("${EXTRA_ARR[@]}")
 fi
 ASFLAGS=(
-  --target=$TARGET -march=mips32r2 -msoft-float -mno-abicalls -fno-pic -G 0
+  --target=$TARGET -march=mips32r2 -mabi=32 -msoft-float -mno-abicalls -fno-pic -G 0
   -mno-gpopt -I.
 )
 LDFLAGS=(
-  --target=$TARGET -march=mips32r2 -nostdlib -fuse-ld=lld
+  --target=$TARGET -march=mips32r2 -mabi=32 -nostdlib -fuse-ld=lld
   -Wl,-T,linker.ld -Wl,--gc-sections -Wl,--build-id=none
   # The driver defaults to -e __start; this image's entry is _start (see crt0.S).
   -Wl,-e,_start

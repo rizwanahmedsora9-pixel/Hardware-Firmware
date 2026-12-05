@@ -1,7 +1,8 @@
 /* ALi M3510C — flat, no-MMU image.
  * KSEG0 cached RAM at 0x80000000, DMA window at 0x81C00000 (uncached alias used
- * by the drivers through DMA_ADDR()). Entry offset 0x200 matches the vendor
- * loader convention for this family. */
+ * by the drivers through DMA_ADDR()). The supplied dump's AliSimulator run
+ * observed decompression and execution at 0x80000200; physical behavior is
+ * not established by that result. */
 ENTRY(_start)
 
 MEMORY
@@ -11,6 +12,10 @@ MEMORY
 }
 
 _stack_top = 0x81BFFFF0;
+/* Engineering reserve for this firmware, not a measured maximum stack usage.
+ * Keep static allocations below it; runtime stack overflow still needs checking. */
+_stack_reserve = 64K;
+_stack_limit = _stack_top - _stack_reserve;
 _gp        = _data_start + 0x7ff0;   /* ABI small-data window; unused with -G 0 */
 
 SECTIONS
@@ -56,6 +61,13 @@ SECTIONS
         . = ALIGN(32);
         _dma_end = .;
     } > RAM_DMA
+
+    /* The simulator observed decompression to 0x80000200 and execution there;
+     * these assertions guard our image layout, not physical receiver behavior. */
+    ASSERT(_start == ORIGIN(RAM_KSEG0), "_start must be at the maincode load address")
+    ASSERT(_bss_end <= _stack_limit, "static RAM overlaps reserved stack")
+    ASSERT(_dma_start == ORIGIN(RAM_DMA), "DMA section moved from its configured base")
+    ASSERT(_dma_end <= ORIGIN(RAM_DMA) + LENGTH(RAM_DMA), "DMA section exceeds its window")
 
     /* Nothing the core cannot execute or the loader cannot use belongs in the
      * image: unwind tables are pointless without an unwinder, and the ABI flags

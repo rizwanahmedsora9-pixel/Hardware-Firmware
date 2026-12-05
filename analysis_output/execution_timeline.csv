@@ -1,0 +1,6 @@
+event_id,stage,evidence,notes
+E1,file load and family detection,run_results.json,C3503 variant C000
+E2,boot SRAM copy,run_results.json,0x60000 bytes; equal hashes
+E3,initial guest instruction,cpu_instruction_trace.csv sequence 1,0x9fe00800 nop
+E4,runtime host-assisted decoder,run_results.json lzma_decodes,0x810176d0 input 0x8103f00d output 0x80000200
+E5,bounded stop,run_results.json,PC 0x810050e0 stop reason lzma; estimated 30000000

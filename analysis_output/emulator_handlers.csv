@@ -1,0 +1,7 @@
+operation,source,function,evidence
+file loading,src/simulator.py:1441,loadFile,E1
+boot copy,src/chips/m3821.py:597,M3821.start,E2
+boot stack,src/chips/c3503.py:210,C3503.start,E1
+main CRC replacement,src/chips/c3505.py:77,C3505.start,run_results.json rom_crc
+runtime decoder,src/simulator.py:5699,_hook_lzma,E4
+host extractor,src/chips/base.py:105,maincode,maincode_host.bin

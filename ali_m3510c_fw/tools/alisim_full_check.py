@@ -95,8 +95,10 @@ def load_vendor(alisim_src: str):
 
 
 def new_sim(AliMipsSimulator, log: list) -> object:
+    # The entry trace below uses Unicorn's code hooks; pin the engine so an
+    # environment override cannot silently select a different hook API.
     sim = AliMipsSimulator(rom_size=4 * 1024 * 1024, ram_size=32 * 1024 * 1024,
-                           log_handler=log.append)
+                           log_handler=log.append, engine="unicorn")
     sim.setSPIDump(False)
     sim.setI2CDump(False)
     # The vendor default rewrites the maincode CRC to NCRC. Keep the stored
@@ -283,7 +285,33 @@ def main() -> int:
                          f"{args.abs} is not a 4 MiB NCRC image")
         else:
             sim.loadFile(str(args.abs))
+            # A decompression destination alone is not proof of execution. Record
+            # the first actual Unicorn instruction callback at the load address.
+            from unicorn import UC_HOOK_CODE
+            import hashlib
+            expected = args.flat.read_bytes() if args.flat else None
+            execution = {}
+
+            def on_entry(uc, address, size, _user_data):
+                execution.update(pc=f"0x{address:08X}",
+                                 sp=f"0x{uc.reg_read(regs[2]):08X}",
+                                 ra=f"0x{uc.reg_read(regs[1]):08X}",
+                                 first_bytes=bytes(uc.mem_read(address, size)).hex(),
+                                 estimated_instructions=sim.instruction_count)
+                if expected is not None:
+                    guest = bytes(uc.mem_read(address, len(expected)))
+                    execution.update(guest_sha256=hashlib.sha256(guest).hexdigest(),
+                                     expected_sha256=hashlib.sha256(expected).hexdigest(),
+                                     matches_flat=guest == expected)
+                uc.hook_del(entry_hook)
+
+            entry_hook = sim.mu.hook_add(UC_HOOK_CODE, on_entry, begin=ENTRY, end=ENTRY)
             ok, insns = run_until_boot(sim, regs)
+            record["native_entry_execution"] = execution
+            report.stage("native guest entry execution",
+                         bool(execution) and (expected is None or execution.get("matches_flat", False)),
+                         f"PC={execution.get('pc', 'not observed')} "
+                         f"guest payload matches flat={execution.get('matches_flat', 'not checked')}")
             family = type(sim.chip).__name__
             variant = int(getattr(sim.chip, "chip_variant", 0))
             report.stage(
@@ -300,7 +328,7 @@ def main() -> int:
                 nonblack, ran = capture_display(sim, out / "abs-00-boot-display.png")
                 record["shots"].append({"stage": "abs-boot", "opaque": opaque,
                                         "display_nonblack": nonblack})
-                report.sidecar("display", "OK" if opaque > 20000 else "WARN",
+                report.sidecar("display", "OK" if ran and opaque > 20000 and nonblack > 20000 else "WARN",
                                f"{opaque:,} px opaque in the framebuffer, "
                                f"{nonblack:,} px in the display-engine capture")
                 report.sidecar("uart", "OK" if "=== AMS NETWORKS" in uart_text(sim) else "WARN",
@@ -330,16 +358,15 @@ def main() -> int:
                               f"({opaque:,} px)")
                     report.stage("remote script (.abs)", passed == len(_script(script)),
                                  f"{passed}/{len(_script(script))} NEC keys consumed")
-            report.stage("no CPU fault (.abs)", (sim.mu.reg_read(regs[0]) & ~1) != 0,
+            report.stage("nonzero final PC (.abs)", (sim.mu.reg_read(regs[0]) & ~1) != 0,
                          f"PC=0x{sim.mu.reg_read(regs[0]):08X} after the run")
 
-            # Where the bootloader put our code: the vendor boot ROM decompresses
-            # the maincode chunk and jumps to its load address. If that address
-            # is not 0x80000200, the image we just "booted" is not at its origin.
+            # A decoder output address is distinct from the execution event
+            # above; require both independently instead of conflating them.
             decodes = list(getattr(sim, "lzma_decodes", []))
             entry_hits = [d for d in decodes if d[2] == ENTRY]
             report.stage(
-                "flash -> maincode entry", bool(entry_hits),
+                "flash -> maincode decompression", bool(entry_hits),
                 f"bootloader decompressed {len(decodes)} chunk(s); "
                 f"load address(es) {[f'0x{d[2]:08X}' for d in decodes] or 'none'}")
 
