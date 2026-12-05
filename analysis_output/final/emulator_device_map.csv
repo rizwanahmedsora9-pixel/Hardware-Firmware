@@ -1,0 +1,8 @@
+device,address,implementation,scope,status
+GMA control,0xb8006300,chips/c3503.py:150-167; gma_capture.py:1-20,forced enable policy,VERIFIED model
+GMA head,0xb8006304,gma_capture.py:1-20,head chain,VERIFIED model
+GE command,0xb800a004,simulator.py:2355-2394; ge_m36f.py:118-160,host graphics and modeled interrupt,VERIFIED model
+UART,0xb8018300,simulator.py:586-587,modeled device,VERIFIED model
+IR,0xb8018100,simulator.py:615-617,modeled FIFO,VERIFIED model
+SPI,0xb8000098 / 0xb802e098,simulator.py:618-623,"model command interface, not validated silicon",VERIFIED model
+interrupt controller,0xb8000030 / 0xb8000034,simulator.py:2350-2359,GE completion model,VERIFIED model
