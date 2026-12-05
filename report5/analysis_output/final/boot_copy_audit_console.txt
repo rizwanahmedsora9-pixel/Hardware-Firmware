@@ -1,0 +1,46 @@
+{
+  "default": {
+    "family": "C3503",
+    "chip_id": "0x3503",
+    "variant": "0xc000",
+    "pc": "0x9fe00800",
+    "sp": "0x9fe07f00",
+    "rom_crc_field": "4e435243",
+    "sram_sha256": "e6eafd2682ecf0491d4a0ec43535fa1a5012adf2dfe6a7122c6f8bdf568b6c56",
+    "sram_vs_original_byte_differences": 4,
+    "sram_equals_emulator_rom_prefix": true
+  },
+  "strict": {
+    "family": "C3503",
+    "chip_id": "0x3503",
+    "variant": "0xc000",
+    "pc": "0x9fe00800",
+    "sp": "0x9fe07f00",
+    "rom_crc_field": "5bcd77fe",
+    "sram_sha256": "fb68dbaea6f7141c25b99264b1739c585b03c869745e7ef1a60c86507cf949f8",
+    "sram_vs_original_byte_differences": 0,
+    "sram_equals_emulator_rom_prefix": true
+  },
+  "cross_mode_differences": [
+    {
+      "offset": "0x2200c",
+      "default": "4e",
+      "strict": "5b"
+    },
+    {
+      "offset": "0x2200d",
+      "default": "43",
+      "strict": "cd"
+    },
+    {
+      "offset": "0x2200e",
+      "default": "52",
+      "strict": "77"
+    },
+    {
+      "offset": "0x2200f",
+      "default": "43",
+      "strict": "fe"
+    }
+  ]
+}

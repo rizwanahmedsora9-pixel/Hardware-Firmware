@@ -1,0 +1,6 @@
+make: Entering directory '/home/user/Hardware-Firmware/ali_m3510c_fw'
+python3 tests/test_linker_guards.py
+PASS valid accepted
+PASS stack_overlap rejected: static RAM overlaps reserved stack
+PASS entry_offset rejected: _start must be at the maincode load address
+make: Leaving directory '/home/user/Hardware-Firmware/ali_m3510c_fw'
