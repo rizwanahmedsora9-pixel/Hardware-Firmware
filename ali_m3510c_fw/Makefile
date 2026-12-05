@@ -3,7 +3,7 @@
 #
 #   make llvm       build with LLVM (clang + ld.lld + llvm-objcopy) -> build/llvm/
 #   make            cross-compile with a gcc mipsel toolchain -> build/
-#   make flash      build/full_4mb_flash.bin (needs original_dump.bin, your own)
+#   make flash      build/full_4mb_flash.bin (compatible flat-layout base; NCRC dumps refused)
 #   make verify     static checks of the built image (entry, layout, codegen)
 #   make ota        build/FIRMWARE.BIN for the USB upgrade path
 #   make check      host-side -Wall -Wextra -Werror check of every source

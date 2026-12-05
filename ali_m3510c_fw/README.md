@@ -23,7 +23,7 @@ make preview               # render the OSD to build/preview-*.{pgm,png}
 
 make                       # same firmware with a gcc mipsel toolchain
 make ota                   # build/FIRMWARE.BIN for the USB upgrade path
-make flash                 # build/full_4mb_flash.bin (requires original_dump.bin)
+make flash                 # requires a compatible flat-layout base; rejects NCRC dumps
 ```
 
 The LLVM build is verified end to end — **28 objects, zero warnings; 154 190-byte
@@ -59,10 +59,14 @@ with at least one of them. Everything is timeout-guarded and fails closed, but
 explains why the specification's partition map and the one measured in a real
 dump are *not the same*.
 
-`make flash` therefore insists on `original_dump.bin` from your own unit and only
-replaces the maincode window. Nothing in this tree will ever write below
-`0x020000`; that region is the bootloader and the only thing standing between a
-bad flash and a brick.
+`make flash` requires a 4 MiB base whose on-flash layout is independently known
+to match this tool's flat partition map. `pack_fw.py` refuses ALi NCRC chunked
+images: the supplied `dump202611220912.abs` has `blcommondata` at `0x020000`,
+`commondata` at `0x021000`, and a vendor `maincode` chunk at `0x022000`, so a flat
+payload at `0x020000` would overwrite live metadata/data. Preserving the first
+128 KiB alone does not make a reflash safe. See `docs/BRINGUP.md` §3; do not write
+an image to a receiver until its exact loader/container and recovery path are
+reconciled.
 
 The [M3510C master implementation plan](docs/MASTER_IMPLEMENTATION_PLAN.md)
 records the selected target profile, current evidence ledger, feature completeness

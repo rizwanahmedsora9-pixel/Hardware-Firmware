@@ -57,5 +57,8 @@ instead, so the two formats stay distinguishable.
 ## If you are trying to update a real receiver
 
 Do not. There is no published vendor image and the partition map is unreconciled
-(`BRINGUP.md` §3). The safe path is `make flash` with your own
-`original_dump.bin` as `--base`, then the serial loader — and keep the dump.
+(`BRINGUP.md` §3). In particular, the supplied real dump is an NCRC chunked image,
+while `pack_fw.py` emits a flat payload at `0x020000`; the packer now refuses that
+mismatch. No supported live-receiver flashing path is established. Keep the
+original dump for recovery and do not write any generated image until the exact
+vendor loader/container and partition map have been reconciled.

@@ -17,6 +17,9 @@
 /* First object in RAM_DMA => link address 0x81C00000, uncached alias 0xA1C00000. */
 static uint16_t s_fb[OSD_W * OSD_H]
     __attribute__((section(".dma_buffers.osd"), aligned(32)));
+/* C3503 GMA layer-0 display-list head, immediately after the framebuffer. */
+static uint32_t s_gma_head[GMA_HEAD_BYTES / sizeof(uint32_t)]
+    __attribute__((section(".dma_buffers.gma"), aligned(32)));
 
 static int s_ready;
 
@@ -47,9 +50,28 @@ int osd_init(void)
     }
 #endif
     osd_clear(COLOR_TRANSPARENT);
-    REG32(OSD_CTRL_FB_ADDR) = DMA_ADDR((uintptr_t)s_fb);   /* physical 0x01C00000 */
-    REG32(OSD_CTRL_STRIDE)  = OSD_STRIDE_BYTES;
-    REG32(OSD_CTRL_ENABLE)  = 0;        /* engine stays off until first commit */
+    /* C3503 GMA layer-0 head: enable/format/signature, palette, window,
+     * bitmap dimensions, alpha/pitch, next-head, bitmap address. This layout
+     * follows AliSimulator's C3503-family parser; it is not a silicon claim. */
+#if defined(__mips__)
+    volatile uint32_t *head = (volatile uint32_t *)(uintptr_t)
+        KSEG0_TO_KSEG1((uint32_t)(uintptr_t)s_gma_head);
+#else
+    volatile uint32_t *head = s_gma_head;
+#endif
+    uintptr_t head_kseg0 = (uintptr_t)s_gma_head;
+    head[0] = GMA_HEAD_SIGNATURE | (GMA_HEAD_FORMAT_ARGB1555 << 4) | 1u;
+    head[1] = 0; /* no palette for packed ARGB1555 */
+    head[2] = ((OSD_W - 1u) << 16);
+    head[3] = ((OSD_H - 1u) << 16);
+    head[4] = OSD_W | (OSD_H << 16);
+    head[5] = 0x0Fu | (OSD_STRIDE_BYTES << 16); /* alpha, pitch in bytes */
+    head[6] = 0; /* end of head chain */
+    head[7] = DMA_ADDR((uintptr_t)s_fb);
+    head[8] = 0;
+    head[9] = 0;
+    REG32(GMA_LAYER0_HEAD) = DMA_ADDR(head_kseg0);
+    REG32(GMA_LAYER0_CTRL) = 1u; /* layer enable */
     s_ready = 1;
     hal_printf("[osd] 720x576 ARGB1555 fb uncached 0x%08X dma 0x%08X\n",
                (unsigned)OSD_FB_KSEG1_ADDR, (unsigned)DMA_ADDR((uintptr_t)s_fb));
@@ -61,7 +83,7 @@ void osd_commit(void)
     if (!s_ready) return;
     /* Compiler barrier: no pixel store may be reordered past the enable write. */
     __asm__ volatile("" ::: "memory");
-    REG32(OSD_CTRL_ENABLE) = 1u;
+    REG32(GMA_LAYER0_CTRL) = 1u;
 }
 
 void osd_putpixel(int x, int y, uint16_t color)
