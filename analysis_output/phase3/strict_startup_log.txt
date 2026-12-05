@@ -1,0 +1,18 @@
+Mapping Shared ROM mirrors in 16MB window for Phys, KSEG0, KSEG1
+Mapping Shared RAM at 0x80000000, 0xA0000000, 0x00000000
+Mapped KSEG0 view of the peripherals at 0x98000000 (shared)
+Mapped KSEG1 view of the peripherals at 0xb8000000 (shared)
+Set CP0 Status = 0x10400000
+ISA mode tracking: hflags at context offset 11196
+Loading dump202611220912.abs...
+Starting emulation at 0x9fe00800 (MIPS32)... [fast mode: instruction counts are estimates, no per-instruction history]
+[LZMA] LzmaDecode at 0x810176D0 (from 0x810050E0): 0x8103F00D -> 0x80000200, 9773336 bytes decoded in Python (lc 0, lp 2, pb 2)
+Starting emulation at 0x810050e0 (MIPS32)... [fast mode: instruction counts are estimates, no per-instruction history]
+Starting emulation at 0x810050e0 (MIPS32)... [fast mode: instruction counts are estimates, no per-instruction history]
+Starting emulation at 0x810050e0 (MIPS32)... [fast mode: instruction counts are estimates, no per-instruction history]
+Starting emulation at 0x810050e0 (MIPS32)... [fast mode: instruction counts are estimates, no per-instruction history]
+Starting emulation at 0x810050e0 (MIPS32)... [fast mode: instruction counts are estimates, no per-instruction history]
+Starting emulation at 0x810050e0 (MIPS32)... [fast mode: instruction counts are estimates, no per-instruction history]
+Starting emulation at 0x810050e0 (MIPS32)... [fast mode: instruction counts are estimates, no per-instruction history]
+Starting emulation at 0x810050e0 (MIPS32)... [fast mode: instruction counts are estimates, no per-instruction history]
+Starting emulation at 0x80000200 (MIPS32)...
