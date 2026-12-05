@@ -44,8 +44,20 @@ if (!fs.existsSync(imagePath)) {
 }
 
 const image = fs.readFileSync(imagePath);
+
+/* A 36-byte ALIFW01 header means someone handed us the upgrade container instead
+ * of the raw payload. Say so, and run it anyway -- the header is not code, and
+ * silently executing it produces a fault nobody can interpret. */
+let payload = image;
+if (image.length > 36 && image.subarray(0, 7).toString('latin1') === 'ALIFW01') {
+    const len = image.readUInt32LE(12);
+    console.error(`note: ${imagePath} is an ALIFW01 upgrade container, not raw maincode;` +
+                  ` skipping its 36-byte header (payload ${len} bytes)`);
+    payload = image.subarray(36, 36 + len);
+}
+
 const machine = new Machine();
-machine.loadImage(image, ENTRY);
+machine.loadImage(payload, ENTRY);
 if (!quiet) machine.onUart = (ch) => process.stdout.write(ch);
 
 const cpu = new Cpu(machine);
