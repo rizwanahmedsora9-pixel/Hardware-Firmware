@@ -18,6 +18,9 @@ Two modes:
 Safety rules, all deliberate:
   * the bootloader region is never touched: if it comes from --base it is kept
     byte for byte, otherwise it stays erased (0xFF) and the tool says so;
+  * NCRC chunked vendor dumps are rejected as --base: their chunk map is not
+    the flat partition layout emitted here, so replacing bytes at 0x020000 may
+    destroy vendor metadata/data even while preserving the first 128 KiB;
   * an image that does not fit its partition is an error, not a truncation;
   * the user-database banks are left alone (erased) so a reflash does not
     destroy the customer's channel list when the bootloader preserves them.
@@ -61,6 +64,43 @@ def read_file(path: Path, what: str) -> bytes:
     return path.read_bytes()
 
 
+def ncrc_chunks(data: bytes) -> list[tuple[int, str]]:
+    """Return the linked NCRC chunk headers at the start of an ALi flash dump.
+
+    These vendor containers are not the flat maincode layout this packer emits.
+    In particular, overlaying bytes at PART_MAINCODE can destroy chunk headers,
+    keys, and vendor data even when the bootloader's first 128 KiB is preserved.
+    """
+    chunks: list[tuple[int, str]] = []
+    offset = 0
+    for _ in range(64):
+        if offset + 0x40 > len(data):
+            break
+        cid, length, next_rel, _crc = struct.unpack_from(">IIII", data, offset)
+        if (cid in (0, 0xFFFFFFFF) or length > len(data) - offset
+                or (not chunks and data[offset + 12:offset + 16] != b"NCRC")):
+            break
+        name = data[offset + 16:offset + 32].split(b"\0", 1)[0].decode("latin-1")
+        if not name:
+            break
+        chunks.append((offset, name))
+        if next_rel:
+            if offset + next_rel <= offset or offset + next_rel + 0x40 > len(data):
+                break
+            offset += next_rel
+        else:
+            # Some final chunks omit an explicit link; the following header,
+            # if any, is immediately after the chunk body and its 0x80 header.
+            after = offset + length + 0x80
+            if (after + 0x40 <= len(data)
+                    and struct.unpack_from(">I", data, after)[0] not in (0, 0xFFFFFFFF)
+                    and data[after + 12:after + 16] == b"NCRC"):
+                offset = after
+            else:
+                break
+    return chunks
+
+
 def build_image(maincode: bytes, logo: bytes | None, defaultdb: bytes | None,
                 base: bytes | None) -> bytearray:
     if len(maincode) == 0:
@@ -75,6 +115,16 @@ def build_image(maincode: bytes, logo: bytes | None, defaultdb: bytes | None,
     if base is not None:
         if len(base) != FLASH_SIZE:
             raise PackError(f"--base must be exactly {FLASH_SIZE} bytes, got {len(base)}")
+        chunks = ncrc_chunks(base)
+        if chunks:
+            found = ", ".join(f"{name}@0x{offset:06X}" for offset, name in chunks[:4])
+            raise PackError(
+                "--base is an ALi NCRC chunked dump ("
+                f"{found}). This packer emits flat maincode at 0x{PART_MAINCODE:06X}; "
+                "that would overwrite the dump's chunk metadata/data. Refusing. "
+                "Use a vendor-aware packer for this exact image format, or only "
+                "proceed after independently reconciling the on-flash layout."
+            )
         image = bytearray(base)
     else:
         image = bytearray(b"\xFF" * FLASH_SIZE)
@@ -171,6 +221,18 @@ def selftest() -> int:
     img2 = build_image(payload, None, None, bytes(base))
     check(img2[:0x100] == b"BOOT" * 64, "base bootloader preserved")
 
+    # A valid NCRC signature at the flash root is a vendor chunk container,
+    # not a flat layout. Refuse it even when the first 128 KiB looks preserved.
+    ncrc_base = bytearray(b"\xFF" * FLASH_SIZE)
+    struct.pack_into(">IIII", ncrc_base, 0, 0x23010010, 0, 0, 0)
+    ncrc_base[12:16] = b"NCRC"
+    ncrc_base[16:26] = b"bootloader"
+    try:
+        build_image(payload, None, None, bytes(ncrc_base))
+        check(False, "NCRC base rejected")
+    except PackError as exc:
+        check("NCRC chunked dump" in str(exc), "NCRC base rejection explains layout conflict")
+
     # Oversize must raise, never truncate.
     try:
         build_image(b"\x00" * (PART_SIZES["maincode"][1] + 1), None, None, None)
@@ -221,7 +283,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--elf-bin", default="build/ali_m3510c_fw.bin")
     ap.add_argument("--logo", default=None)
     ap.add_argument("--defaultdb", default=None)
-    ap.add_argument("--base", default=None, help="existing 4 MiB dump to preserve the bootloader from")
+    ap.add_argument("--base", default=None, help="compatible flat-layout 4 MiB base; NCRC vendor dumps are refused")
     ap.add_argument("--out", default="build/full_4mb_flash.bin")
     ap.add_argument("--ota", default=None, help="also write an OTA container to this path")
     ap.add_argument("--version", type=int, default=1)

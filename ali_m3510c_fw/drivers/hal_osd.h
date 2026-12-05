@@ -16,10 +16,11 @@
  *   bits  9:5  G   5-bit green
  *   bits  4:0  B   5-bit blue
  *
- * TRUTH LEVEL: geometry (720x576), ARGB1555 layout and the 0xA1C00000 buffer
- * address are from the project specification (KSEG0/KSEG1 aliasing itself is
- * MIPS32 architecture). The companion control block OSD_CTRL_BASE at 0xB8005000
- * is UNVERIFIED on silicon — see docs/BRINGUP.md §2. */
+ * Display path: one GMA layer-0 head points at this buffer. Its register/head
+ * contract follows the C3503 path modelled by AliSimulator (layer control/head
+ * registers 0xB8006300/0xB8006304; 0x28-byte head in DMA RAM). It is independently
+ * verified in AliSimulator, but still UNVERIFIED on physical silicon — see
+ * docs/BRINGUP.md §2. Do not treat an emulator-rendered OSD as a hardware test. */
 #ifndef HAL_OSD_H
 #define HAL_OSD_H
 
@@ -38,11 +39,13 @@
 #define OSD_FB_KSEG0_ADDR   0x81C00000UL     /* cached link address          */
 #define OSD_FB_KSEG1_ADDR   0xA1C00000UL     /* uncached CPU drawing address */
 
-#define OSD_CTRL_BASE       0xB8005000UL     /* UNVERIFIED */
-#define OSD_CTRL_ENABLE     (OSD_CTRL_BASE + 0x00UL)
-#define OSD_CTRL_FB_ADDR    (OSD_CTRL_BASE + 0x04UL)
-#define OSD_CTRL_STRIDE     (OSD_CTRL_BASE + 0x08UL)
-#define OSD_CTRL_PALETTE    (OSD_CTRL_BASE + 0x10UL)
+/* AliSimulator's C3503 GMA capture consumes a C3503-family layer head at
+ * these CSK-local registers. Physical-register applicability is unverified. */
+#define GMA_LAYER0_CTRL     0xB8006300UL
+#define GMA_LAYER0_HEAD     0xB8006304UL
+#define GMA_HEAD_BYTES      0x28u
+#define GMA_HEAD_SIGNATURE  0xAA000000u
+#define GMA_HEAD_FORMAT_ARGB1555 0x00000005u
 
 /* Note on transparent text backgrounds: every 16-bit value 0x0000..0xFFFF is a
  * valid ARGB1555 pixel (0xFFFF is opaque white), so "no background fill" cannot

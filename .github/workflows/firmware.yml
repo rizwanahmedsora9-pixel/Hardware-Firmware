@@ -1,8 +1,9 @@
 name: firmware
 
-# Build the firmware, verify the image, and boot it in the simulator. The
-# screenshot it produces is uploaded as an artifact, so a change that breaks the
-# UI shows up on the pull request rather than on somebody's bench.
+# Build the firmware and verify its host-side and target image checks. The
+# separate AliSimulator packed-dump acceptance run is performed in the Arena
+# workspace because its dump and emulator source are not repository inputs.
+# Do not invoke the in-repository JavaScript simulator here.
 
 on:
   push:
@@ -45,19 +46,15 @@ jobs:
       - name: Verify the image
         run: python3 tools/verify_image.py build/llvm/ali_m3510c_fw.elf
 
-      - name: Boot it in the simulator (Stage 1-4 smoke test)
-        run: make sim-check
+      - name: Verify NCRC repacker
+        run: python3 tools/repack_ali_abs.py --selftest
 
-      - name: Capture Main Menu screenshot
-        run: node sim/run.mjs --keys 09 --expect-led MENU --png build/sim-screen.png
-
-      - name: Upload image and screenshot
+      - name: Upload build outputs
         uses: actions/upload-artifact@v4
         with:
-          name: ali-m3510c-firmware
+          name: ali-m3510c-firmware-build
           path: |
             ali_m3510c_fw/build/llvm/ali_m3510c_fw.elf
             ali_m3510c_fw/build/llvm/ali_m3510c_fw.bin
             ali_m3510c_fw/build/llvm/fw.map
-            ali_m3510c_fw/build/sim-screen.png
           if-no-files-found: error

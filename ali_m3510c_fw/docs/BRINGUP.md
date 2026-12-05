@@ -44,8 +44,8 @@ half-written partition.
 | Demodulator | `0xB8003000` | unverified | I²C-scan the tuner's bus; the demod answers on one of `0x0C..0x60`. Scope the 22 kHz pin while `tuner_set_tone22k()` toggles. |
 | Demux | `0xB8004000` | unverified | Feed a known TS and check `demux_packets_seen()` increments. |
 | A/V decoder | `0xB8006000` | unverified | Watch `AVDEC_STATUS` bit 0 (vsync) after a successful lock. |
-| OSD control | `0xB8005000` | unverified | The framebuffer (`0x81C00000` cached / `0xA1C00000` uncached KSEG1, DMA phys `0x01C00000`, 720x576 ARGB1555) is from the project specification; `osd_init()` verifies the link address at runtime. |
-| OSD framebuffer MMIO | `0xA1C00000` | spec address; verified in `sim/` only | Draw a single pixel at (0,0) and read back through both `0x81C00000` and `0xA1C00000`; check display-engine fetch after `osd_commit()`. |
+| C3503 GMA layer 0 | registers `0xB8006300/0xB8006304`; 0x28-byte head in DMA RAM | **AliSimulator C3503 model verified; physical silicon unverified** | `hal_osd.c` builds the C3503 GMA head and points it at the 720x576 ARGB1555 buffer (`0x01C00000` DMA). The packed dump boots with strict CRC and AliSimulator captures the custom MENU as nonblack GMA output. Confirm register/head layout and pixel format against the exact board SDK or a known-good receiver before hardware use. |
+| OSD framebuffer | `0xA1C00000` uncached alias; DMA phys `0x01C00000` | **AliSimulator C3503 model verified; physical silicon unverified** | `osd_init()` checks the link/uncached aliases; it does not prove the physical display engine fetches this address. Never infer receiver compatibility from emulator capture. |
 | Front-panel LED (CH455) | mailbox `0xB8070004` `(cmd<<8)\|data` | **spec MMIO unverified on silicon**; CH455 wire protocol verified vs WCH CH455DS1 v1C | CH455 is a 2-wire SCL/SDA 4-digit common-cathode LED/key-scan chip, **not** a video encoder and **not** memory-mapped. How the SoC bridges `0xB8070004` to SCL/SDA is UNKNOWN — needs measurement on silicon (logic analyser on front-panel SCL/SDA while writing `"bOOt"`). Fallback: `-DCH455_TRANSPORT_GPIO=1` bit-bangs open-drain SCL/SDA. Digit order (`CH455_LEFTMOST_DIG=3` vs `0`) is board wiring. |
 | IR scancode FIFO | `0xB8080004` status (bit0 ready), `0xB8080008` scancode (read-to-pop) | spec address; verified in `sim/` only | Spec-verified scancodes: `0x09` MENU, `0x40` UP, `0x19` DOWN, `0x44` OK, `0x45` EXIT. Confirm read-to-pop vs level-latched semantics and whether repeat frames arrive while held; `driver_ir.c` handles both and suppresses auto-repeat on OK/MENU/EXIT/POWER/MUTE. |
 | IR NEC GPIO fallback | `0xB802E004` bit 7 | unverified | Enable with `-DIR_DEFAULT_BACKEND=2` (`BOTH`) if the MMIO block is absent. Run `ir_learn(1)` and press every key: all non-spec scancodes in `k_unverified_map` are starting hypotheses until captured. |
@@ -77,12 +77,20 @@ The dump that was actually measured:
 0x34FF80  userdb        (record magic 0x12345678, stride 0xD00)
 ```
 
-They are not the same layout. **Do not write a flashed image over a real unit
-until you have reconciled them.** The safest path is `make flash` with
-`--base original_dump.bin`: the tool then only replaces the maincode window and
-leaves everything else byte-identical. `pack_fw.py` refuses to run without
-`--base` unless you are writing a whole-chip image through the serial loader
-anyway, and it always refuses to touch `0x0..0x1FFFF`.
+They are not the same layout. The checked-in `dump202611220912.abs` makes the
+conflict concrete: it is an ALi NCRC chunked image with `blcommondata` at
+`0x020000`, `commondata` at `0x021000`, and the vendor `maincode` chunk header at
+`0x022000`. This tree's `pack_fw.py` instead writes a **flat** payload starting
+at `0x020000`. Therefore `make flash --base dump202611220912.abs` would overwrite
+vendor chunk metadata/data even though it preserves bytes below `0x020000`.
+`pack_fw.py` now detects a root NCRC chain and refuses that operation.
+
+**Do not write any image to a real unit until the image container, chunk offsets,
+partition map, bootloader expectations, and recovery path are reconciled for
+that exact unit.** The packer's 128 KiB bootloader-preservation check alone does
+not establish compatibility with this dump. Its flat 4 MiB output without a
+base has an erased bootloader and is only for a verified serial-loader workflow;
+it is not a vendor `.abs` image.
 
 ## 4. Bench checklist, in order
 
@@ -173,8 +181,9 @@ What that does **not** prove: any register write. Those are hypotheses until §4
   the firmware does — a wrong base address is wrong in both places and looks fine
   in both. So §2 stands unchanged: the register maps remain hypotheses until §4
   is walked.
-* **A full-chip image.** `make flash` needs `original_dump.bin` from your own unit,
-  and it will tell you so.
+* **A full-chip image.** `make flash` needs a 4 MiB base, but an own-unit dump is
+  not automatically compatible. The packer refuses the supplied NCRC dump; the
+  matching flat layout and a safe loader/recovery path are still unverified.
 
 ## 8. Reading the boot log
 
