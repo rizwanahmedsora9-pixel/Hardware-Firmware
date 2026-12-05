@@ -27,7 +27,7 @@ make flash                 # build/full_4mb_flash.bin (requires original_dump.bi
 ```
 
 The LLVM build is verified end to end — **28 objects, zero warnings; 154 190-byte
-image; entry at `0x80000200`; `.dma_buffers` at `0x81C00000`; 1391 `jal`, 0
+image; entry at `0x80000200`; `.dma_buffers` at `0x81C00000`; 1399 `jal`, 0
 floating-point instructions**. Details and the five defects the LLVM toolchain
 exposed: `docs/BUILD.md`.
 

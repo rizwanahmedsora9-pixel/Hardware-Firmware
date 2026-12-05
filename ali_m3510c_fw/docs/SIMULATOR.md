@@ -124,6 +124,6 @@ will be wrong in both places and look perfectly fine here. The bench checklist i
 §4 is unchanged and still what decides.
 
 The second limit is the CPU: it implements what the image contains, verified by
-disassembling the linked ELF (1391 `jal`, zero floating-point instructions). A new
+disassembling the linked ELF (1399 `jal`, zero floating-point instructions). A new
 C construct that emits an instruction the decoder does not know will stop the
 simulator with a message, not misbehave.
