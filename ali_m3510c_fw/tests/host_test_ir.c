@@ -118,6 +118,24 @@ static void push_nec(uint8_t addr, uint8_t cmd)
     ir_mock_rlc(1, 20000);                /* trailing idle: retires the frame  */
 }
 
+/* One NEC frame with NO inter-frame idle after it, which is what a receiver
+ * that only reports edges hands over: the next frame's 9 ms lead mark follows
+ * the 560 us stop mark directly. The first frame in a sequence may carry a
+ * trailing idle; every later one must not, or the bug below stays hidden. */
+static void push_nec_no_idle(uint8_t addr, uint8_t cmd, int leading_idle)
+{
+    uint32_t pattern[4] = { addr, (uint8_t)~addr, cmd, (uint8_t)~cmd };
+    if (leading_idle) ir_mock_rlc(1, 20000);
+    ir_mock_rlc(0, 9000);
+    ir_mock_rlc(1, 4500);
+    for (int b = 0; b < 4; b++)
+        for (int bit = 0; bit < 8; bit++) {
+            ir_mock_rlc(0, 560);
+            ir_mock_rlc(1, ((pattern[b] >> bit) & 1u) ? 1690u : 560u);
+        }
+    ir_mock_rlc(0, 560);                  /* stop mark, then straight on      */
+}
+
 /* A held button's NEC repeat frame: leader, 2.25 ms space, stop mark. */
 static void push_nec_repeat(void)
 {
@@ -207,11 +225,58 @@ static void test_mmio_fifo(void)
     REG32(CH455_MMIO_DATA) = 0;
 }
 
+/* Regression: a frame whose predecessor ended without an inter-frame idle.
+ *
+ * The decoder used to sit in ST_END after a complete frame and only leave it on
+ * an idle longer than the lead space. The M6303 FIFO delivers no such run
+ * between two frames (and a handset repeats faster than that), so every frame
+ * after the first was decoded *while* in ST_END and discarded. On the box that
+ * is: the first key after power-on works, then the remote appears dead.
+ * Observed in AliSimulator (MENU 0x09 and DOWN 0x19 decoded, 0x40/0x44/0x45
+ * silently dropped, s_bad stuck at 32). */
+static void test_back_to_back_frames(void)
+{
+    ir_event_t ev;
+    memset(&ev, 0, sizeof ev);
+    ir_init();
+    ir_set_backend(IR_BACKEND_MMIO);
+    ir_mock_rlc_reset();
+
+    const uint8_t keys[5] = { 0x09, 0x19, 0x40, 0x44, 0x45 };
+    const uint16_t want[5] = { KEY_MENU, KEY_DOWN, KEY_UP, KEY_OK, KEY_EXIT };
+
+    /* The first frame gets the power-on idle; every later one follows its
+     * predecessor's stop mark with no idle run in between. The FIFO is drained
+     * between frames the way the firmware drains it (~90 bytes per frame), so
+     * its 8-bit count never has to hold more than one frame. */
+    for (int i = 0; i < 5; i++) {
+        push_nec_no_idle(0x00, keys[i], i == 0);
+        int got = ir_poll(&ev);
+        CHECK(got == 1);
+        CHECK(ev.cmd == keys[i]);
+        CHECK(ev.key == want[i]);
+        CHECK(ev.repeat == 0);
+    }
+    CHECK(ir_poll(&ev) == 0);                  /* nothing invented afterwards  */
+    CHECK(ir_frames_bad() == 0);               /* none of them was "noise"     */
+
+    /* The same sequence again, this time with each frame's own trailing idle:
+     * the old path must not have been traded for a new one. */
+    ir_init();
+    ir_mock_rlc_reset();
+    for (int i = 0; i < 5; i++) {
+        push_nec(0x00, keys[i]);
+        CHECK(ir_poll(&ev) == 1 && ev.cmd == keys[i]);
+    }
+    CHECK(ir_frames_bad() == 0);
+}
+
 int main(void)
 {
     ir_mock_install();
     test_spec_scancodes();
     test_mmio_fifo();
+    test_back_to_back_frames();
 
     ir_init();
     ir_set_backend(IR_BACKEND_NEC_GPIO);

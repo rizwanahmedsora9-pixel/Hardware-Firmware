@@ -27,7 +27,14 @@ const R_WDT_CTRL = 0x18500;
 const R_WDT_TRIG = 0x18504;
 const R_UART_DATA = 0x18300;
 const R_UART_STAT = 0x18305;      // 16550 LSR (byte): bit5 THRE, bit0 DR
-const R_OSD_ENABLE = 0x5000;
+/* GMA layer 0: enable/format at 0x6300, display-list head address at 0x6304.
+ * The firmware moved here from the old 0xB8005000 placeholder OSD block when
+ * AliSimulator's C3503 GMA parser became the target for the picture. The head
+ * this model parses is the same one gma_capture.parse_head() parses in the
+ * vendor emulator, so the two agree on the head, not just on the address. */
+const R_GMA_L0_CTRL = 0x6300;
+const R_GMA_L0_HEAD = 0x6304;
+const R_OSD_ENABLE = 0x5000;     // legacy placeholder block, still armed
 const R_OSD_FB_ADDR = 0x5004;
 const R_OSD_STRIDE = 0x5008;
 /* NEC frame in the IRC's run-length code, byte for byte the way the receiver
@@ -87,6 +94,9 @@ export class Machine {
         this.osdDirty = false;
         this.onFrame = null;             // (frameIndex) => void, after osd_commit()
         this.fbAddr = 0x81c00000;
+        this.gmaHead = 0;                 // DMA address of the layer-0 head chain
+        this.displayHead = null;           // the head as the display engine sees it
+        this._headScratch = new Uint32Array(10);
 
         this.unknown = new Map();        // address -> count, for the UI
         this.mmioReads = 0;
@@ -121,6 +131,42 @@ export class Machine {
 
     /** Pre-fill the SPI NOR, e.g. with an erased part or a captured dump. */
     eraseFlash() { this.flash.fill(0xff); }
+
+    /* The 10 words of the layer-0 head AliSimulator's C3503 parser reads. */
+    headWords() {
+        if (!this.gmaHead) return null;
+        const off = (this.gmaHead - RAM_BASE) >>> 0;
+        if (off + 40 > RAM_SIZE) return null;
+        const words = new Uint32Array(this.ram.buffer, off, 10);
+        this._headScratch.set(words);
+        return this._headScratch;
+    }
+
+    /* Follow the layer-0 head chain: signature 0xAA required (same rule as the
+     * vendor emulator), word 7 is the bitmap, word 6 the next head. The frame
+     * counter only advances for a head the display could actually scan out, so
+     * a firmware that writes a bad head no longer counts as a drawn frame. */
+    applyHeadChain(enabled) {
+        const w = this.headWords();
+        if (!w) return false;
+        if (((w[0] >>> 24) & 0xff) !== 0xaa) return false;
+        const bitmap = (w[7] & 0x1fffffff) + RAM_BASE;
+        if (bitmap < RAM_BASE || bitmap + 720 * 576 * 2 > RAM_BASE + RAM_SIZE) return false;
+        this.fbAddr = bitmap;
+        this.displayHead = {
+            signature: (w[0] >>> 24) & 0xff,
+            format: (w[0] >>> 4) & 0xf,
+            enable: w[0] & 1,
+            width: w[4] & 0xfff,
+            height: (w[4] >>> 16) & 0xfff,
+            bitmap: bitmap >>> 0,
+        };
+        if (enabled) {
+            this.osdDirty = true;
+            if (this.onFrame) this.onFrame(this.osdFrames);
+        }
+        return true;
+    }
 
     framebuffer() {
         return new Uint16Array(this.ram.buffer, (this.fbAddr - RAM_BASE), 720 * 576);
@@ -274,6 +320,8 @@ export class Machine {
         case R_IR_IER: return this.ir.ier;
         case R_CH455_STAT: return 0;     /* mailbox always idle */
         case R_CH455_DATA: return this.regs[off >>> 2];
+        case R_GMA_L0_CTRL: return this.regs[off >>> 2];
+        case R_GMA_L0_HEAD: return this.regs[off >>> 2];
         case R_OSD_ENABLE: return this.regs[off >>> 2];
         default: return this.regs[off >>> 2];
         }
@@ -305,6 +353,30 @@ export class Machine {
         case R_IR_IER:
             this.ir.ier = v & 0xff;
             return;
+
+        case R_GMA_L0_HEAD:
+            /* Layer-0 head chain pointer: a physical (DMA) address. Keep the
+             * register, then walk the chain exactly like AliSimulator's
+             * gma_capture.parse_head(): word 0 is signature/format/enable,
+             * word 7 the bitmap. Without a valid signature nothing is shown. */
+            this.regs[off >>> 2] = v;
+            this.gmaHead = (v & 0x1fffffff) + RAM_BASE;
+            this.applyHeadChain(v & 1);
+            return;
+
+        case R_GMA_L0_CTRL:
+            /* Every osd_commit() writes this, and the firmware fills the head
+             * before arming the layer, so re-read the head chain here rather
+             * than once at init. `displayHead` is what the UI/evidence report. */
+            this.regs[off >>> 2] = v;
+            if (v & 1) {
+                this.osdFrames++;
+                this.osdDirty = true;
+                this.applyHeadChain(1);
+                if (this.onFrame) this.onFrame(this.osdFrames);
+            }
+            return;
+
 
         case R_OSD_ENABLE:
             this.regs[off >>> 2] = v;

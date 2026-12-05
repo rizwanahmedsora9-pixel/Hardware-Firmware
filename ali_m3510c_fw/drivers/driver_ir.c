@@ -73,7 +73,7 @@ static uint32_t     s_mmio_next_repeat;
 /* RLC reassembly: the FIFO hands out runs (bit7 level, bits6..0 x 8 us). A run
  * can be split across several FIFO bytes, so the remainder of the current run
  * is carried here, and a frame is fed to ir_feed_edge() once its last run ends. */
-static uint32_t     s_rlc_left_ticks;  /* ticks left in the current run        */
+static uint32_t     s_rlc_ticks;       /* ticks accumulated in the current run */
 static uint8_t      s_rlc_level;       /* its line level                       */
 static int          s_rlc_active;      /* a run is in progress                 */
 static int          s_repeat_pending;  /* a NEC repeat frame arrived           */
@@ -123,7 +123,7 @@ int ir_init(void)
     s_mmio_held = 0;
     s_mmio_code = 0;
     s_mmio_next_repeat = 0;
-    s_rlc_left_ticks = 0;
+    s_rlc_ticks = 0;
     s_rlc_level = 1;
     s_rlc_active = 0;
     s_backend = IR_DEFAULT_BACKEND;
@@ -154,7 +154,7 @@ void ir_flush(void)
     s_mmio_held = 0;
     /* Drain up to 16 stale FIFO entries in case the controller queued frames
      * during boot or a flash operation; bound the loop against a stuck READY. */
-    s_rlc_left_ticks = 0;
+    s_rlc_ticks = 0;
     s_rlc_level = 1;
     s_rlc_active = 0;
     if (s_backend == IR_BACKEND_MMIO || s_backend == IR_BACKEND_BOTH) {
@@ -269,8 +269,19 @@ int ir_feed_edge(int level, uint32_t duration_us)
         return complete;
     }
 
-    /* ST_END: wait for the line to idle so the next frame starts clean. */
-    if (level && duration_us > NEC_LEAD_MARK / 2u) ir_reset();
+    /* ST_END: the frame is complete; wait for the line to idle so the next
+     * frame starts clean. A receiver that hands out runs without the
+     * inter-frame idle (the emulated one does; so does a handset that keeps
+     * repeating at the minimum gap) makes the next frame's 9 ms lead mark the
+     * very next edge, so a lead-length mark also ends the wait. Without this,
+     * the decoder decoded every later frame *while* in ST_END and dropped it:
+     * the box took the first key after power-on and ignored all others. */
+    if (!level) {
+        if (near(duration_us, NEC_LEAD_MARK)) s_state = ST_LEAD;
+        else if (duration_us > NEC_LEAD_MARK) ir_reset();
+    } else if (duration_us > NEC_LEAD_SPACE * 2u) {
+        ir_reset();
+    }
     return 0;
 }
 
@@ -292,13 +303,19 @@ static int emit_frame(ir_event_t *ev, uint8_t addr, uint8_t cmd, int repeat)
 }
 
 /* Hardware IR receiver: the M6303 IRC's run-length FIFO at 0xB8018100.
- * Each FIFO byte is one run: bit 7 the line level (1 = space / line idle,
- * 0 = carrier burst), bits 6..0 a count of 8 us ticks. Runs longer than 127
- * ticks arrive as several bytes of the same level, so they are accumulated.
- * A run is handed to ir_feed_edge() when the level changes; the 32nd bit's
- * space completes the frame, and the trailing idle space closes it. This
- * shares the NEC timing decoder (tolerance and complement checks) with the
- * GPIO fallback instead of trusting a hardware-decoded scancode. */
+ * Each FIFO byte is ONE RUN: bit 7 the line level (1 = space / line idle,
+ * 0 = carrier burst), bits 6..0 a count of 8 us ticks. A run longer than 127
+ * ticks is split across several consecutive bytes *of the same level*, and a
+ * run of 127 ticks or fewer is never split -- so a repeated level byte that
+ * follows an accumulated run is a genuine back-to-back run (a 560 us mark is
+ * exactly 70 ticks), not a continuation of it.
+ *
+ * Runs are therefore handed to ir_feed_edge() once per run, using the FIFO's
+ * level changes only as a cross-check. An earlier version treated every
+ * repeat of a level as a continuation of the current run; because marks are
+ * stored *before* the space they introduce, it then decoded one 9.56 ms
+ * "1-bit" and threw the frame away (ST_LEAD: not a legal 4.5 ms lead space),
+ * which swallowed every key pressed after the first good frame. */
 static int poll_mmio(ir_event_t *ev)
 {
     int decoded = 0;
@@ -308,24 +325,45 @@ static int poll_mmio(ir_event_t *ev)
         uint8_t b = IRC_RD(IR_REG_SCANCODE);
         uint8_t level = (uint8_t)((b & IR_RLC_LEVEL) ? 1u : 0u);
         uint32_t ticks = (uint32_t)(b & 0x7Fu);
+        if (!ticks) ticks = 1;               /* a zero-length run is nonsense */
+
+        /* A level change means the accumulated run is complete: decode it
+         * before starting the new one. */
+        if (s_rlc_active && level != s_rlc_level) {
+            decoded = ir_feed_edge(s_rlc_level, s_rlc_ticks * IR_RLC_TICK_US);
+            s_rlc_active = 0;
+            s_rlc_ticks = 0;
+        }
 
         if (s_rlc_active && level == s_rlc_level) {
-            s_rlc_left_ticks += ticks;       /* same run, next slice           */
-            continue;
+            /* Same level again. Only a run that reached the FIFO's 127-tick
+             * ceiling can have been split, so this is a continuation only for
+             * a full-width byte. Anything else starts a new run in place. */
+            if (s_rlc_ticks && (s_rlc_ticks % 127u) == 0) {
+                s_rlc_ticks += ticks;
+                continue;
+            }
+            decoded = ir_feed_edge(s_rlc_level, s_rlc_ticks * IR_RLC_TICK_US);
+            s_rlc_ticks = 0;
+            s_rlc_active = 0;
+            if (decoded) {
+                /* keep the level for the next run; fall through to start it */
+                s_rlc_level = level;
+                s_rlc_ticks = ticks;
+                s_rlc_active = 1;
+                break;
+            }
         }
-        if (s_rlc_active) {                  /* the run ended: decode it       */
-            decoded = ir_feed_edge(s_rlc_level, s_rlc_left_ticks * IR_RLC_TICK_US);
-            s_rlc_left_ticks = 0;
-        }
+
         s_rlc_level = level;
+        s_rlc_ticks = ticks;
         s_rlc_active = 1;
-        s_rlc_left_ticks = ticks;
 
         /* An inter-frame idle (longer than the 4.5 ms lead space) retires the
          * frame, so a press that ends without one leaves no partial state. */
-        if (level && s_rlc_left_ticks * IR_RLC_TICK_US > NEC_LEAD_SPACE * 2u) {
+        if (level && s_rlc_ticks * IR_RLC_TICK_US > NEC_LEAD_SPACE * 2u) {
             s_rlc_active = 0;
-            s_rlc_left_ticks = 0;
+            s_rlc_ticks = 0;
             ir_reset();
         }
     }
