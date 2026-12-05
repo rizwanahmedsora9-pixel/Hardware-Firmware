@@ -136,12 +136,16 @@ void ce_list(void)
     for (uint16_t i = 0; i < g_db.num_channels; i++) {
         const channel_record_t *c = &g_db.channels[i];
         const tp_record_t *t = (c->tp_idx < g_db.num_tps) ? &g_db.tps[c->tp_idx] : 0;
+        char nm[CH_NAME_LEN + 1];
+        size_t n = strnlen(c->name, CH_NAME_LEN);
+        memcpy(nm, c->name, n);
+        nm[n] = '\0';
         hal_printf("  %3u %c%c%c %-20s tp=%u %5u MHz %c  v=%04X a=%04X\n",
                    (unsigned)(i + 1),
                    (c->flags & CH_FLAG_SCRAMBLED) ? 'S' : 'F',
                    (c->flags & CH_FLAG_LOCKED) ? 'L' : '-',
                    (c->flags & CH_FLAG_FAVORITE) ? '*' : '-',
-                   c->name[0] ? c->name : "?",
+                   nm[0] ? nm : "?",
                    (unsigned)c->tp_idx,
                    t ? (unsigned)t->freq_mhz : 0u,
                    (t && t->pol) ? 'V' : 'H',

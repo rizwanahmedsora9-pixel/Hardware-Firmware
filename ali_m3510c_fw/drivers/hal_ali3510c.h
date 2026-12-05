@@ -20,24 +20,33 @@
 #define ALI_SOC_BASE        0xB8000000UL
 
 /* On the target these are the real wide loads/stores. On a hosted build the same
- * names resolve to a 4 KiB mock page so drivers can be unit-tested on a PC
- * without dereferencing a physical address that does not exist. The mock is a
- * test fixture, never a substitute for a bench run. */
+ * names resolve to a 1 MiB mock window covering 0xB8000000..0xB80FFFFF so drivers
+ * can be unit-tested on a PC without dereferencing a physical address that does
+ * not exist — and without distinct peripheral blocks aliasing onto each other
+ * (an earlier 4 KiB mask folded 0xB8070004 and 0xB8080004 onto the same word).
+ * The mock is a test fixture, never a substitute for a bench run. */
 #if defined(__mips__)
 #define REG32(a)            (*(volatile uint32_t *)(uintptr_t)(a))
 #define REG16(a)            (*(volatile uint16_t *)(uintptr_t)(a))
 #define REG8(a)             (*(volatile uint8_t  *)(uintptr_t)(a))
 #else
-extern volatile uint32_t g_host_regs[1024];
-#define REG32(a)            (g_host_regs[((uintptr_t)(a) >> 2) & 0x3FFu])
-#define REG16(a)            g_host_regs[((uintptr_t)(a) >> 2) & 0x3FFu]
-#define REG8(a)             g_host_regs[((uintptr_t)(a) >> 2) & 0x3FFu]
+#define HOST_REG_WORDS      0x40000u    /* 1 MiB / 4: exact index for B800_0000..B80F_FFFC */
+extern volatile uint32_t g_host_regs[HOST_REG_WORDS];
+#define HOST_REG_IDX(a)     ((((uintptr_t)(a) - (uintptr_t)ALI_SOC_BASE) >> 2) & (HOST_REG_WORDS - 1u))
+#define HOST_BYTE_OFF(a)    (((uintptr_t)(a) - (uintptr_t)ALI_SOC_BASE) & (HOST_REG_WORDS * 4u - 1u))
+#define REG32(a)            (g_host_regs[HOST_REG_IDX(a)])
+#define REG16(a)            (*(volatile uint16_t *)((volatile uint8_t *)g_host_regs + (HOST_BYTE_OFF(a) & ~(uintptr_t)1u)))
+#define REG8(a)             (*((volatile uint8_t *)g_host_regs + HOST_BYTE_OFF(a)))
 #endif
 
-/* Cached <-> uncached aliasing for the MIPS32 segments. */
+/* Cached <-> uncached aliasing for the MIPS32 segments:
+ *   KSEG0  0x80000000..0x9FFFFFFF  cached
+ *   KSEG1  0xA0000000..0xBFFFFFFF  uncached (same 512 MiB physical bus window)
+ * DMA engines take a *physical* bus address, not a CPU segment alias. */
 #define KSEG0_TO_KSEG1(a)   ((uint32_t)(a) + 0x20000000UL)
 #define KSEG1_TO_KSEG0(a)   ((uint32_t)(a) - 0x20000000UL)
-#define DMA_ADDR(p)         ((uint32_t)(uintptr_t)(p) | 0x20000000UL)
+#define PHYS_ADDR(p)        ((uint32_t)(uintptr_t)(p) & 0x1FFFFFFFUL)
+#define DMA_ADDR(p)         PHYS_ADDR(p)
 
 /* --- SoC identity (verified: this is exactly how the stock bootloader does it) */
 #define SOC_ID_REG          (ALI_SOC_BASE + 0x00UL)

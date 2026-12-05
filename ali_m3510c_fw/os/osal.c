@@ -82,7 +82,7 @@ void     osal_irq_restore(uint32_t st)  { hal_irq_restore(st); }
 
 #if !defined(__mips__)
 /* Hosted builds: backing store for the REG32/REG16/REG8 mock in hal_ali3510c.h. */
-volatile uint32_t g_host_regs[1024];
+volatile uint32_t g_host_regs[HOST_REG_WORDS];
 #endif
 
 #if defined(__linux__)

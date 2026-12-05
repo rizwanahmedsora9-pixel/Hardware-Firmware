@@ -59,6 +59,11 @@ The script picks the spelling per driver: `mipsel-unknown-none-elf` for a stock
 `clang` (where it is accepted verbatim), `mipsel-freestanding` for the zig driver.
 Override with `TARGET=…` if your driver disagrees with both.
 
+Board-specific overrides can be passed without editing tracked sources via
+`EXTRA_CFLAGS`, e.g. `EXTRA_CFLAGS="-DIR_DEFAULT_BACKEND=2 -DCH455_LEFTMOST_DIG=0" ./tools/build_llvm.sh`
+(NEC GPIO fallback IR + reversed front-panel digit wiring). The script recompiles
+every translation unit on each run, so flag changes never leave stale objects.
+
 ## Five things the LLVM build forced to be fixed
 
 Each one was a real defect, not a toolchain quirk to work around:
@@ -78,26 +83,27 @@ future PIC slip becomes a link error instead of a stale pointer.
 ## Result — measured, not estimated
 
 ```
-toolchain : clang 22.1.8 (zig cc driver)
-compiled  : 26 objects, zero warnings
+toolchain : zig cc (clang version 22.1.8)
+compiled  : 28 objects, zero warnings
 linked    : build/llvm/ali_m3510c_fw.elf   (map: build/llvm/fw.map)
 
-  .text              0x80000200    46656 bytes      <- required origin
-  .rodata            0x8000B840     7548 bytes
-  .data              0x8000D5C0       42 bytes
-  .bss               0x8000D5F0   159392 bytes
+  .text              0x80000200   134496 bytes      <- required origin
+  .rodata            0x80020F60    19592 bytes
+  .data              0x80025BF0       94 bytes
+  .bss               0x80025C50   163936 bytes
   .dma_buffers       0x81C00000   894976 bytes      <- OSD framebuffer first
 
-image     : 54250 bytes (1.5% of the 3568 KiB maincode partition)
+image     : 154190 bytes (4.2% of the 3568 KiB maincode partition)
 ```
 
 `tools/verify_image.py` checks the image statically and all of it passes:
 
 ```
-· symbols: fully resolved (437 entries)
+· symbols: fully resolved (1088 entries)
+· _bss 0x80025C50..0x8004DCB0 (40984 words, zeroed by _start)
 · first insn: mtc0 $zero, $t4, 0        (cp0 $12 = status, capstone's alias)
-· 457 jal, 0 fp insns
-· loadable image 54250 bytes (1% of the maincode partition)
+· 1399 jal, 0 fp insns
+· loadable image 154190 bytes (4% of the maincode partition)
 ✓ ali_m3510c_fw.elf: entry, layout, codegen and fit all as specified
 ```
 
