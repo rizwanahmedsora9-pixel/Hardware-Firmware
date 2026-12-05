@@ -132,13 +132,51 @@ show the trade-off table, and name the conditions under which the recommendation
 ```
 AGENTS.md                 # this file — permanent rules
 README.md                 # entry point / pointer to the rules
-docs/chat-log/            # append-only conversation record (Rules 1–3)
-docs/chat-log/INDEX.md    # generated index of every entry
-docs/chat-log/artifacts/  # bulky attachments referenced by entries
-scripts/log_chat.py       # append / verify / commit log entries
-scripts/session_close.sh  # end-of-session close routine
-scripts/install_hooks.sh  # install the pre-push guard
-scripts/hooks/pre-push    # blocks pushes with uncommitted chat history
+.gitignore                # ignore build products, caches, and artifacts
+.github/workflows/        # CI/CD pipeline (firmware build, verification, simulator)
+
+ali_m3510c_fw/            # ALi M3510C DVB-S2 receiver firmware (freestanding C99)
+  Makefile                # build system (LLVM/GCC, host tests, simulator, flash)
+  linker.ld               # MIPS32 little-endian layout (0x80000200 origin, 0x81C00000 DMA)
+  .gitignore              # firmware-specific build products and dumps
+  app/                    # application logic (channel editor, EPG, flash DB, OTA, UI)
+  boot/                   # startup code (crt0.S)
+  drivers/                # HAL (SoC, flash, tuner, demux, A/V, OSD, CH455, IR)
+  net/                    # lwIP glue and SAT>IP server
+  os/                     # freestanding OS (libc_min, osal, int64_math)
+  sim/                    # MIPS32 interpreter, machine model, browser UI (cpu.js, serve.py)
+  tests/                  # host unit tests and OSD preview renderer
+  tools/                  # build_llvm.sh, gen_font.py, pack_fw.py, setup_toolchain.sh, verify_image.py
+  docs/                   # firmware architecture and simulator documentation
+    BRINGUP.md            # verified vs unverified, bench checklist, recovery
+    BUILD.md              # LLVM build: exact commands, layout, deviations
+    MASTER_IMPLEMENTATION_PLAN.md # target profile, evidence ledger, feature matrix
+    SIMULATOR.md          # what the simulator proves and what it does not
+    images/               # simulator screenshots (sim-info.png, sim-menu.png, sim-scan.png)
+    osd-banner.png        # rendered OSD banner (from make preview)
+    osd-menu.png          # rendered OSD menu (from make preview)
+
+docs/                     # repository-wide research and chat logs
+  chat-log/               # append-only conversation record (Rules 1–3)
+    2026-12.md            # monthly log file (entries appended only)
+    INDEX.md              # generated index of every entry (scripts/log_chat.py)
+    README.md             # chat-log directory rules
+    artifacts/            # bulky attachments referenced by entries (logs, captures)
+  research/               # device/platform dossiers and evidence
+    README.md             # research index
+    super-golden-lazer-h27/ # Super Golden Lazer H27 satellite receiver dossier
+      dossier.md          # identification, hardware platform, firmware anatomy
+      soc-and-memory-map.md # SoC identification, hardware mapping, EEPROM/flash map
+      artifacts/          # blockmap dump, diffs (official vs unit, patched vs unit, wifi vs unit)
+
+scripts/                  # repository tools and hooks
+  analyze_abs.py          # analyzer for ALi-family flash images (.abs / SPI-NOR dumps)
+  disasm_h27.py           # static analysis of the ALi H27 bootloader
+  install_hooks.sh        # install the pre-push guard (AGENTS.md Rule 2)
+  log_chat.py             # append / verify / commit log entries (AGENTS.md Rule 1)
+  session_close.sh        # end-of-session close routine (AGENTS.md Rules 2–3)
+  hooks/
+    pre-push              # blocks pushes with uncommitted chat history
 ```
 
 ## 7. Precedence

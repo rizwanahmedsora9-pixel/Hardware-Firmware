@@ -25,5 +25,15 @@ python3 scripts/log_chat.py \       # record an exchange (Rule 1)
 ./scripts/session_close.sh --push   # end of session (Rules 2–3)
 ```
 
-`python3 scripts/log_chat.py --verify` checks ids are contiguous, entries are filed in
-the right month, and the index is in sync.
+## Repository structure
+
+- **Root**: `.gitignore`, `.github/workflows/`, `AGENTS.md`, `README.md`
+- **Firmware**: `ali_m3510c_fw/` (freestanding C99 MIPS32r2 firmware for ALi M3510C)
+  - Build system, simulator, host tests, architecture docs (`BRINGUP.md`, `BUILD.md`,
+    `MASTER_IMPLEMENTATION_PLAN.md`, `SIMULATOR.md`), and rendered OSD images.
+- **Research**: `docs/research/` (device dossiers, evidence base, hardware platform,
+  firmware anatomy, ecosystem, hazards, open questions).
+- **Chat log**: `docs/chat-log/` (append-only record of every Q/A exchange).
+- **Scripts**: `scripts/` (analysis tools, hooks, log management, session close).
+
+See **[AGENTS.md](AGENTS.md) §6** for the full repository map.

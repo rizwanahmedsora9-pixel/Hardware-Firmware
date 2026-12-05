@@ -1,0 +1,78 @@
+# .gitignore — Hardware-Firmware repository
+
+# Root level: prevent build products, caches, and user-specific configs
+# from leaking into the repository.
+#
+# Note: sub-directory .gitignore files (e.g. ali_m3510c_fw/.gitignore)
+# handle their own specific build outputs.
+
+# Build products and artifacts (root)
+build/
+*.o
+*.d
+*.elf
+*.map
+*.bin
+*.pgm
+*.png
+*.jpg
+*.jpeg
+
+# Python caches (root and subdirectories)
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Node.js / JavaScript caches
+node_modules/
+.npm/
+.cache/
+.parcel-cache/
+.next/
+.nuxt/
+.turbo/
+.vite/
+
+# Test / coverage / lint / build outputs
+coverage/
+dist/
+out/
+target/
+.coverage
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.nox/
+.tox/
+
+# IDE / editor / OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*.swn
+*.bak
+*.tmp
+
+# Git credentials / sensitive paths (already excluded by Arena, but listed for safety)
+.git/config
+.git/credentials
+.git-credentials
+.netrc
+
+# Chat-log artifacts (already in .git/info/exclude or ignored by convention)
+docs/chat-log/artifacts/
+
+# Original dump and flash bins (already in ali_m3510c_fw/.gitignore, listed here too)
+original_dump.bin
+full_4mb_flash.bin
+
+# Research artifacts
+docs/research/super-golden-lazer-h27/artifacts/
+
+# Logs
+*.log
+*.out
+*.err

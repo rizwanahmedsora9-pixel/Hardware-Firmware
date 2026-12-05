@@ -166,7 +166,7 @@ export class Machine {
             return this.readSoc(phys - 0x18000000, width);
         }
 
-        if (phys < RAM_SIZE) { 
+        if (phys < RAM_SIZE) {
             if (width === 8) return this.ram[phys];
             if (width === 16) return this.ram16[phys >>> 1];
             return this.ram32[phys >>> 2];
