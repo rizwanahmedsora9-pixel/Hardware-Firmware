@@ -1,8 +1,15 @@
-/* Infrared remote input: SoC hardware IR decoder (MMIO FIFO) + NEC GPIO decoder.
+/* Infrared remote input: SoC IR receiver (M6303 IRC) + NEC GPIO decoder.
  *
- * Primary path (project specification):
- *   0xB8080004  IR_REG_STATUS     bit0 = scancode ready (FIFO not empty)
- *   0xB8080008  IR_REG_SCANCODE   decoded 8-bit key scancode (read-to-clear)
+ * Primary path -- the M6303 IRC block at 0xB8018100 [verified against
+ * AliSimulator's model, docs/VERIFICATION-ALISIMULATOR.md]:
+ *   0xB8018101  IR_REG_STATUS     RLC FIFO byte count (0 = empty)
+ *   0xB8018108  IR_REG_SCANCODE   RLC data, read-to-pop
+ *   0xB8018107  IR_REG_ACK        interrupt status, write-1-to-clear
+ *   0xB8018106  IR_REG_IER        interrupt enable (bit0 RX, bit1 timeout)
+ * The FIFO carries run-length-coded samples, NOT decoded scancodes: bit 7 is
+ * the line level (1 = space, idle high) and bits 6..0 a count of 8 us ticks.
+ * poll_rlc() rebuilds the NEC frame from those runs and feeds the same
+ * ir_feed_edge() state machine the GPIO fallback uses.
  *
  * Verified scancodes (project specification):
  *   0x09 MENU    0x40 UP    0x19 DOWN    0x44 OK    0x45 EXIT / BACK
@@ -21,11 +28,17 @@
 #include <stdint.h>
 #include "drivers/hal_ali3510c.h"
 
-#define IR_MMIO_BASE        0xB8080000UL
-#define IR_REG_STATUS       (IR_MMIO_BASE + 0x04UL)   /* 0xB8080004 */
-#define IR_REG_SCANCODE     (IR_MMIO_BASE + 0x08UL)   /* 0xB8080008 */
+#define IR_MMIO_BASE        0xB8018100UL
+#define IR_REG_STATUS       (IR_MMIO_BASE + 0x01UL)   /* RLC FIFO byte count  */
+#define IR_REG_IER          (IR_MMIO_BASE + 0x06UL)   /* interrupt enables    */
+#define IR_REG_ACK          (IR_MMIO_BASE + 0x07UL)   /* status, write-1-clear */
+#define IR_REG_SCANCODE     (IR_MMIO_BASE + 0x08UL)   /* RLC data, read-to-pop */
 #define IR_STATUS_READY     (1u << 0)
-#define IR_STATUS_ERROR     (1u << 1)                 /* UNVERIFIED */
+#define IR_STATUS_ERROR     (1u << 1)                 /* +0x107 bit1: frame received, NOT an error */
+#define IR_REG_CFG          (IR_MMIO_BASE + 0x00UL)   /* IRCCFG: bit7 run, bits1..0 /8 */
+#define IR_CFG_ON           0x83u                     /* run, work clock /8 (8 us tick) */
+#define IR_RLC_TICK_US      8u                        /* the IRC work clock    */
+#define IR_RLC_LEVEL        0x80u                     /* bit 7 of an RLC byte  */
 
 #define IR_GPIO_BASE        (ALI_SOC_BASE + 0x2E000UL)   /* UNVERIFIED */
 #define IR_GPIO_DATA        (IR_GPIO_BASE + 0x04UL)
@@ -58,7 +71,7 @@ typedef enum {
 } ir_key_t;
 
 typedef enum {
-    IR_BACKEND_MMIO = 0,        /* default: 0xB8080004 status / 0xB8080008 code */
+    IR_BACKEND_MMIO = 0,        /* default: M6303 RLC FIFO at 0xB8018100        */
     IR_BACKEND_NEC_GPIO = 1,    /* software NEC edge decoder on GPIO            */
     IR_BACKEND_BOTH = 2,        /* MMIO first, then NEC GPIO when idle          */
 } ir_backend_t;

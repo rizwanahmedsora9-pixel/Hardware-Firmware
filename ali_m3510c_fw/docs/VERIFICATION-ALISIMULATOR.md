@@ -43,9 +43,10 @@ The framebuffer at `0x81C00000` holds the "No Signal / No Program Found" screen 
 firmware drew (117,638 of 414,720 pixels opaque) — see
 `docs/images/alisim-real-c3503-boot.png`.
 
-## The two defects this found
+## The defects this found — all four now FIXED in the tree
 
-Both are real register-map errors, not emulator quirks:
+These were real register-map errors, not emulator quirks. All four are fixed
+(firmware 1.1.0, this commit) and pinned by `tests/host_test_ir.c`:
 
 1. **UART status register offset.** `drivers/hal_ali3510c.h` reads `UART0_STAT` at
    `0xB8018304` as a word. The console UART is a 16550 whose Line Status Register is
@@ -58,15 +59,43 @@ Both are real register-map errors, not emulator quirks:
    at `+0x101`, run-length data at `+0x108`, interrupt status `+0x107` (write-1-to-clear),
    IER `+0x106`. Fix: rebase and use byte reads.
 
-Both had passed the JS simulator, because `sim/machine.js` shared the same assumptions
-(`R_UART_STAT = 0x18304`, `R_IR_DATA = 0x2e004`). That is exactly the failure mode
-`docs/BRINGUP.md` §2 warns about: firmware and emulator agreeing on a wrong address.
+3. **The IRC was never switched on.** `IRCCFG` (`0xB8018100`) bit 7 enables the
+   receiver; without it the controller accepts nothing. Init now writes `0x83`
+   (run, work clock /8 → the 8 µs tick the run lengths are counted in).
+4. **The IRC does not hand out scancodes.** Its FIFO carries run-length-coded
+   samples, so the old "read a byte, look it up in a table" path could never
+   decode anything even at the right address. `poll_mmio()` now reassembles the
+   runs and feeds the same NEC edge decoder the GPIO fallback uses.
+
+All four had passed the JS simulator, because `sim/machine.js` shared the same
+assumptions (`R_UART_STAT = 0x18304`, `R_IR_DATA = 0x2e004`) and answered every
+register as a 32-bit word. That is exactly the failure mode `docs/BRINGUP.md` §2
+warns about: firmware and emulator agreeing on a wrong address. The JS machine
+model now implements the same registers, byte accesses included, and refuses to
+deliver a frame while `IRCCFG` bit 7 is clear — so it enforces the contract it
+previously ignored.
+
+## Verified end to end on the real model
+
+With those fixes, in AliSimulator:
+
+```
+boot: True  10,000,000 insns, 5.0s
+  key 09: sent=(0, 9)  -> [key] scancode 0x09 -> MENU   (261,627 opaque px)
+  key 19: sent=(0, 25) -> [key] scancode 0x19 -> DOWN
+```
+
+The Main Menu in `docs/images/alisim-real-c3503-menu.png` was drawn by the
+firmware and opened by a NEC frame travelling through the emulated M6303
+receiver — no shortcuts, no patched emulator.
+
+Reproduce with `ALISIM_SRC=<zip>/src python3 tools/alisim_boot.py \
+build/llvm/ali_m3510c_fw.bin shots 09,19,40` (harness in `tools/alisim_boot.py`).
 
 ## Not yet exercised there
 
-- Remote keys: `sim.press_key()` needs the vendor's key table in RAM or a sidecar; our
-  firmware uses the spec five scancodes, so it has no table to fingerprint. Driving the IR
-  FIFO registers directly (`ir_send_nec`) is the next step.
+- `sim.press_key()` (the name-based API) still cannot be used: it fingerprints the vendor's
+  key table, which this firmware does not have. Frames are sent with `ir_send_nec` instead.
 - Flash: JEDEC read fails — our `SPI_CTRL_BASE` is `0xB8000098`, the emulator's
   controller answers elsewhere. Expected (`BRINGUP.md` §2 row 1, "conflicting").
 - The display-engine capture (`capture_screen`) returns a 720x1280 GMA composite because
