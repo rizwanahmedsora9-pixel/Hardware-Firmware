@@ -1,0 +1,14 @@
+{
+  "mode": "default_startup",
+  "input_sha256": "469a1f0be5600b3bd69962105c54774256607d3cd6268993ccbb1812e39b00f6",
+  "chip": "C3503",
+  "variant": "0x0000c000",
+  "initial_crc": "4e435243",
+  "budget": 100000000,
+  "sample_step": 5000000,
+  "count": 44070267,
+  "final_pc": "0x80001230",
+  "stop_reason": "max_instructions",
+  "startup_rows": 100000,
+  "errors": []
+}
