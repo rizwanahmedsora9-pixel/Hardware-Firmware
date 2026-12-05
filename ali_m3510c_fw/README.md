@@ -26,10 +26,35 @@ make ota                   # build/FIRMWARE.BIN for the USB upgrade path
 make flash                 # requires a compatible flat-layout base; rejects NCRC dumps
 ```
 
-The LLVM build is verified end to end — **28 objects, zero warnings; 154 190-byte
-image; entry at `0x80000200`; `.dma_buffers` at `0x81C00000`; 1399 `jal`, 0
+The LLVM build is verified end to end — **28 objects, zero warnings; 154 814-byte
+image; entry at `0x80000200`; `.dma_buffers` at `0x81C00000`; 1405 `jal`, 0
 floating-point instructions**. Details and the five defects the LLVM toolchain
 exposed: `docs/BUILD.md`.
+
+## One command, seven gates
+
+```sh
+export ALISIM_SRC=/path/to/AliSimulator_Repacked_Remote_App/src
+make full          # or ./tools/full_pipeline.sh
+```
+
+| # | gate | what it establishes |
+|---|---|---|
+| 1 | `make check` | every source compiles clean, no libc in target code, tools valid, packer self-tests |
+| 2 | `make test` | 10 host suites (db, demux, ir, si, int64, libc, usb, sat2ip, osd, menu) |
+| 3 | LLVM build | 0 warnings; entry, layout, codegen and flash fit verified statically |
+| 4 | entry points | `_start`, `main`, every cooperative task and HAL entry is really in the image |
+| 5 | in-repo simulator | boots, draws, answers the remote, drives the CH455 panel |
+| 6 | packaging | OTA container + a real 4 MiB ALi NCRC `.abs` with our maincode |
+| 7 | AliSimulator | the `.abs` boots through the vendor boot ROM/bootloader with CRC strict; a NEC script drives MENU/DOWN/UP/OK/EXIT/EXIT; display, UART, flash and front-panel sidecars are recorded |
+
+`docs/VERIFICATION-PIPELINE-2026-12-05.md` records the latest run in full, with
+hashes and captures, including the
+two defects it found: the in-repo simulator still answering the retired OSD
+registers, and a firmware bug that made the remote dead after the first key
+(the NEC decoder would not accept a frame that followed one without an
+inter-frame idle — AliSimulator delivers none). The second is fixed in
+`drivers/driver_ir.c` and pinned by `tests/host_test_ir.c`.
 
 ## Watch it run
 

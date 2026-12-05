@@ -130,3 +130,15 @@ The second limit is the CPU: it implements what the image contains, verified by
 disassembling the linked ELF (1399 `jal`, zero floating-point instructions). A new
 C construct that emits an instruction the decoder does not know will stop the
 simulator with a message, not misbehave.
+
+
+## GMA layer 0 (2026-12-05)
+
+The firmware draws through the C3503 GMA layer-0 head (`0xB8006300/6304`), not the
+retired `0xB8005000` placeholder block. `sim/machine.js` models those registers and
+parses the head chain with the vendor emulator's rule (signature `0xAA`, word 7 =
+bitmap), re-reading it on every commit because the firmware fills the head before
+arming the layer. `machine.displayHead` reports what the display engine saw
+(signature, format, size, bitmap address). Keeping this in step matters: for a day
+the model still answered the old block, counted zero frames, and `make sim-check`
+failed with "never drew" while the image itself was fine.

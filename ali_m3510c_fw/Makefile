@@ -5,6 +5,9 @@
 #   make            cross-compile with a gcc mipsel toolchain -> build/
 #   make flash      build/full_4mb_flash.bin (compatible flat-layout base; NCRC dumps refused)
 #   make verify     static checks of the built image (entry, layout, codegen)
+#   make abs        pack build/ali_m3510c_fw.abs (full 4 MiB image from the dump)
+#   make alisim     boot the packed .abs in AliSimulator, drive it, capture
+#   make full       the whole pipeline: check test build entries sim pack alisim
 #   make ota        build/FIRMWARE.BIN for the USB upgrade path
 #   make check      host-side -Wall -Wextra -Werror check of every source
 #   make test       host unit tests (database, demux, IR, USB/OTA)
@@ -52,7 +55,7 @@ HOST_TESTS := db demux ir si int64 libc usb sat2ip osd menu
 # Full UI stack (everything except main.c) for graphics + menu engine host tests.
 UI_SRCS := $(filter-out main.c,$(SRCS))
 
-.PHONY: all llvm llvm-4mb verify sim sim-check flash ota ota-llvm ota-check check test preview font flags clean
+.PHONY: all llvm llvm-4mb verify abs alisim full sim sim-check flash ota ota-llvm ota-check check test preview font flags clean
 
 all: $(TARGET).bin
 
@@ -67,6 +70,33 @@ llvm-4mb:
 
 verify:
 	python3 tools/verify_image.py build/llvm/ali_m3510c_fw.elf
+
+# --- packaged 4 MiB image and the vendor emulator -----------------------------
+# The .abs is a real 4 MiB ALi NCRC container: the supplied dump's bootloader,
+# chunks and layout, with OUR maincode recompressed into its allocation. It is
+# the artefact AliSimulator's boot ROM/bootloader can boot natively.
+ABS_DUMP ?= ../dump202611220912.abs
+
+abs: build/llvm/ali_m3510c_fw.bin
+	@test -f $(ABS_DUMP) || { echo "error: no dump at $(ABS_DUMP) (set ABS_DUMP=...)"; exit 1; }
+	python3 tools/repack_ali_abs.py --dump $(ABS_DUMP) \
+	  --firmware build/llvm/ali_m3510c_fw.bin \
+	  --output build/ali_m3510c_fw.abs \
+	  --manifest build/ali_m3510c_fw.abs.manifest.json
+
+# Boots the packed .abs through the emulator's own boot path (maincode CRC
+# enforced), sends a NEC remote script through the modelled M6303, captures the
+# display engine's output, and reports the sidecars. Requires ALISIM_SRC and the
+# bundle's declared Python deps (unicorn, numpy, pillow).
+alisim: abs
+	@test -n "$$ALISIM_SRC" || { echo "error: set ALISIM_SRC=<bundle>/src"; exit 1; }
+	python3 tools/alisim_full_check.py --abs build/ali_m3510c_fw.abs \
+	  --flat build/llvm/ali_m3510c_fw.bin --elf build/llvm/ali_m3510c_fw.elf \
+	  --out build/alisim-full
+
+# Everything, in gate order, with a summary table.
+full:
+	./tools/full_pipeline.sh
 
 # The simulator: an interpreter for this image only (no vendor code, no flash
 # dump). `make sim` builds if needed and serves the page; `make sim-check` runs
