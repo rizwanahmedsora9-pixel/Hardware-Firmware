@@ -1,0 +1,9 @@
+area,method,result,evidence,limits
+MIPS32r2/o32/little endian/soft float,LLVM flags and ELF checks,PASS,phase4/full_pipeline.log; ali_m3510c_fw/tools/build_llvm.sh,"target configuration, not silicon"
+entry/stack/DMA,static ELF and negative linker guards,PASS,phase4/linker_check.log; ali_m3510c_fw/linker.ld,stack reserve not measured
+host checks/tests,11 host suites,PASS,phase4/full_pipeline.log,host model
+flash bounds,ASan/UBSan host test,PASS,phase4/sanitizer.log,no hardware writes; write protocol unverified
+MIPS interpreter UI,in-repo interpreter scripted menu,PASS,phase4/full_pipeline.log,project model
+ABS strict boot / remote / display,AliSimulator,"8/8 acceptance, 6 keys",phase4/custom_alisim_report.json,flash/front panel WARN; HLE; not physical
+OTA / flat / ABS packaging,pipeline generated files,PASS,phase4/full_pipeline.log; custom_abs_manifest.json,not certified safe to flash
+physical board,not performed,NOT TESTED,KNOWN_UNKNOWNS.md,user testimony not tied to image

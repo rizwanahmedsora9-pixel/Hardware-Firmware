@@ -1,0 +1,6 @@
+string_address,string_offset,string,matching_word_offset,matching_word_address,classification
+0x806f7784,0x6f7584,message-endpoint,0x94da14,0x8094dc14,aligned little-endian value match; code vs data and runtime reference UNKNOWN
+0x806f7798,0x6f7598,message-content,0x94da24,0x8094dc24,aligned little-endian value match; code vs data and runtime reference UNKNOWN
+0x806f77a8,0x6f75a8,message-content2,0x94da34,0x8094dc34,aligned little-endian value match; code vs data and runtime reference UNKNOWN
+0x806f77bc,0x6f75bc,message-content3,0x94da44,0x8094dc44,aligned little-endian value match; code vs data and runtime reference UNKNOWN
+0x806fa0e4,0x6f9ee4,Progress Trunk: Display>,0x94fda8,0x8094ffa8,aligned little-endian value match; code vs data and runtime reference UNKNOWN
