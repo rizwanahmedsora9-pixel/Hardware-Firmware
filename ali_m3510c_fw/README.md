@@ -4,8 +4,10 @@ Freestanding C99 firmware for a 4 MiB SPI-NOR satellite receiver: DVB-S/S2
 front end, DiSEqC, PSI/SI parsing, channel database with A/B banks, OSD,
 USB backup and upgrade, and a SAT>IP server. No libc, no heap, no RTOS.
 
-Target: MIPS32 little-endian (`-march=24kec`, soft float), loaded at
-`0x80000200`, 4 MiB flash image.
+Selected target: **ALi M3510C only**. Current firmware profile: MIPS32
+little-endian (`-march=24kec`, soft float), loaded at `0x80000200`, 4 MiB flash
+image. The exact receiver PCB/revision, silicon ID and peripheral BOM remain
+unverified; hardware enablement is gated by the evidence plan below.
 
 ```sh
 make llvm                  # LLVM build: build/llvm/ali_m3510c_fw.{elf,bin} + map
@@ -61,6 +63,10 @@ dump are *not the same*.
 replaces the maincode window. Nothing in this tree will ever write below
 `0x020000`; that region is the bootloader and the only thing standing between a
 bad flash and a brick.
+
+The [M3510C master implementation plan](docs/MASTER_IMPLEMENTATION_PLAN.md)
+records the selected target profile, current evidence ledger, feature completeness
+matrix, phased hardware bring-up, and simulator/HIL acceptance plan.
 
 ## Layout
 
