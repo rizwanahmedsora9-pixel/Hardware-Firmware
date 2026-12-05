@@ -6,6 +6,10 @@ build/
 *.map
 *.bin
 
+# ...except the released payload: the exact 154 KB image that was booted and
+# verified in AliSimulator, kept so it can be linked and re-downloaded.
+!dist/ali_m3510c_fw.bin
+
 # Your own unit's dump must never end up in the repository.
 original_dump.bin
 full_4mb_flash.bin
