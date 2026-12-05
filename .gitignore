@@ -13,6 +13,9 @@ build/
 *.elf
 *.map
 *.bin
+# ...except the released firmware payload: 154 KB, the file that was booted and
+# verified in AliSimulator, so it can be linked and re-downloaded directly.
+!ali_m3510c_fw/dist/*.bin
 *.pgm
 *.png
 *.jpg
@@ -36,7 +39,6 @@ node_modules/
 
 # Test / coverage / lint / build outputs
 coverage/
-dist/
 out/
 target/
 .coverage
@@ -64,6 +66,17 @@ target/
 
 # Chat-log artifacts (already in .git/info/exclude or ignored by convention)
 docs/chat-log/artifacts/
+
+# Build output directories, except the released firmware payload.  A directory
+# cannot be un-ignored from the outside, so ignore its contents instead: the
+# 154 KB ali_m3510c_fw.bin is the exact file booted and verified in AliSimulator
+# and is meant to be linked and re-downloaded; the 4 MiB chip image stays out.
+dist/*
+!dist/.gitkeep
+ali_m3510c_fw/dist/*
+!ali_m3510c_fw/dist/ali_m3510c_fw.bin
+!ali_m3510c_fw/dist/ali_m3510c_fw_local.zip
+!ali_m3510c_fw/dist/README.txt
 
 # Original dump and flash bins (already in ali_m3510c_fw/.gitignore, listed here too)
 original_dump.bin
