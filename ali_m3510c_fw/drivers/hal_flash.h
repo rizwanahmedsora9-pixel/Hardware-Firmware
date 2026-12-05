@@ -36,6 +36,8 @@ int      flash_init(void);
 int      flash_selftest(void);          /* 0 = MMAP looks like a real dump */
 int      flash_read(uint32_t off, void *dst, uint32_t len);
 int      flash_erase_sector(uint32_t off);
+/* Range erases require sector-aligned offset AND length; invalid ranges fail
+ * before any sector is touched. Controller safety is still unverified. */
 int      flash_erase_range(uint32_t off, uint32_t len);
 int      flash_program(uint32_t off, const void *src, uint32_t len);
 int      flash_verify(uint32_t off, const void *src, uint32_t len);

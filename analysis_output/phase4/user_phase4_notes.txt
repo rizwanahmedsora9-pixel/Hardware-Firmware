@@ -1,0 +1,337 @@
+Worked for 32s
+
+I've reviewed `report3.zip`, including the Phase 3 report, execution traces, LZMA records, device-register logs, CRC comparisons, and screenshots.
+
+This is the strongest report so far. It moves the investigation beyond simply proving that maincode was decompressed and executed. It now captures the first 100,000 instruction callbacks after maincode entry, independently validates three compressed streams, and records display-engine activity.
+
+There is also an important discovery: the maincode's first startup work includes a large zero-fill loop immediately after its initial NOP region.
+
+### 1\. What Phase 3 establishes
+
+Maincode entry and early execution
+
+| Item                        | Observed result                   |
+| --------------------------- | --------------------------------- |
+| Maincode execution address  | 0x80000200                        |
+| Initial SP                  | 0x81021540                        |
+| Initial RA                  | 0x81001BC8                        |
+| Initial GP                  | 0x81023DDC                        |
+| First 896 callbacks         | NOP instructions                  |
+| First non-NOP               | 0x80001000                        |
+| Trace length                | 100,000 callbacks per CRC mode    |
+| CRC-mode startup comparison | No differences in compared fields |
+
+The trace then shows control-flow activity, including indirect calls and jumps, followed by execution through a KSEG1 address.
+
+The report correctly distinguishes observed instruction addresses from interpretations of their hardware or memory-alias meaning.
+
+### 2\. A significant startup discovery: memory zeroing
+
+At trace row 1996, the firmware enters a loop around:
+
+* `0x80001220`
+
+* `0x8000123C`
+
+It performs four word stores of zero, advances the destination pointer by 16 bytes, and repeats.
+
+The initial destination is:
+
+`0x80952318`
+
+That address is exactly:
+
+`0x80000200 + 9,773,336`
+
+This is a strong indication that the firmware is clearing memory immediately after the decompressed maincode image.
+
+At callback 100,000, the loop is still running, with A0 at `0x809820B8`.
+
+Interpretation: this is consistent with BSS or another zero-initialized memory region, but the report has not yet established the complete destination range or its precise purpose. It would be premature to label it definitively as the ELF BSS.
+
+### 3\. All three LZMA streams are now independently validated
+
+Three matching decompression results
+
+| Stream            | Compressed bytes | Output bytes | Guest destination |
+| ----------------- | ---------------- | ------------ | ----------------- |
+| Maincode          | 2,728,692        | 9,773,336    | 0x80000200        |
+| Commondata        | 546              | 13,778       | 0x80D89000        |
+| Nested OSD string | 72,208           | 443,660      | 0x8113F000        |
+
+The independent decoder reached EOF for all three streams, with no unused trailing bytes. The guest input bytes matched the corresponding firmware stream, and the output hashes were recorded.
+
+An especially important technical clarification is that AliSimulator handles these operations using a host-side Python LZMA hook. The guest firmware calls the decoder interface, but this does not mean the MIPS processor executes a native LZMA decompression routine.
+
+The report also records that the old SDK interface supplies `0x02000000` as its input-size argument, rather than the actual compressed stream length.
+
+Still unknown:
+
+* The exact guest instruction call sites.
+
+* How the second and third output buffers are subsequently consumed.
+
+* The exact number of bytes consumed by the runtime hook.
+
+### 4\. The display engine is now partially understood
+
+Visible output reproduced
+
+I inspected the actual screenshot inside the archive.
+
+![Come migliorare la ricezione del segnale satellitare | 01smartlife](https://images.openai.com/static-rsc-4/_a_n0z99A7UF2x9MTVtin9iIes-ZyAThkdI3_bvYUxn932QLww3nUBbQgswOjyRlmOTLVSwA_C33bzdhhcIJz80e5SgJQEt0Tiv8_wPKWm5gYxSsySxpJCJ6lhBfqjTBUDusLUkHRw2nC3fE6svA01r_jYGdqW44zolYp6rY6CjzP0iic1QTDC82T3F1bTk5?purpose=fullsize)
+
+The capture shows the receiver channel-information overlay, including channel `0305`, `Media One`, signal and quality bars, and transponder information.
+
+The report identifies these useful display observations:
+
+* Register `0xB8006300` receives a guest write.
+
+* The C3503 handler `_keep_gma_layer0_enabled` handles that address.
+
+* Subsequent writes to `0xB8006304` include `0x00A87A60` and `0x00A87CE0`.
+
+* The sampled GMA head reports a bitmap address of `0x018DEA80`.
+
+* The reported dimensions are 1280 × 720.
+
+* Pitch is 2560 bytes.
+
+* The model interprets format value 5 as ARGB1555.
+
+However, the emulator deliberately forces GMA layer 0 enabled. Therefore, the resulting display is evidence of emulator behavior, not a complete reconstruction of physical C3503 hardware.
+
+Important timing qualification: the first nonblank screenshot was captured at a sampled checkpoint of 90 million estimated instructions in both device-observer runs. It is not proven to be the actual first frame.
+
+### 5\. CRC comparison
+
+The two startup traces match for their first 100,000 callbacks across all compared fields:
+
+* PC
+
+* Instruction bytes
+
+* ISA and decoded instruction
+
+* SP, RA and GP
+
+* V0 and A0–A3
+
+All three decompression output hashes also match.
+
+But final PCs, stop reasons and sampled display timing vary between runs. The report appropriately attributes this as possible instrumentation, timing and scheduling sensitivity rather than claiming that CRC has no effect.
+
+### 6\. What is still missing?
+
+| Area                                  | Status                         |
+| ------------------------------------- | ------------------------------ |
+| ABS loading and bootloader execution  | Established in previous phases |
+| Maincode decompression and entry      | Established                    |
+| Three LZMA output streams             | Independently validated        |
+| First 100,000 startup callbacks       | Captured                       |
+| Initial memory-zeroing loop           | Observed                       |
+| Complete BSS/relocation procedure     | Not established                |
+| OSAL initialization and task creation | Not established                |
+| Scheduler startup                     | Not established                |
+| First framebuffer write               | Not established                |
+| First actual display frame            | Not established                |
+| OSD drawing functions                 | Not identified                 |
+| Complete device register history      | Not captured                   |
+| Physical hardware behavior            | Not established                |
+
+One limitation worth keeping in mind: the full-hook trace changes simulator behavior and disables some high-level hooks. The 100,000-instruction trace is therefore useful for understanding early startup, but it should not be treated as an unmodified full-boot execution.
+
+### 7\. My recommendation: Phase 4 should concentrate on three things
+
+I would not ask the agent to repeat the entire analysis. The next phase should be narrowly targeted:
+
+* Finish memory initialization: trace the zero-fill loop until it exits, identify its complete range, and find subsequent initialization routines.
+
+* Find OSAL and task startup: identify task-creation calls, task control blocks, scheduler entry and the first application task.
+
+* Find the first real display update: use framebuffer write watchpoints and GMA/DMA state changes instead of relying on periodic screenshots.
+
+The next trace should preserve two separate execution modes: the minimally instrumented run for realistic emulator behavior, and the detailed instruction-tracing run for understanding individual instructions.
+
+### Phase 4 prompt
+
+# M3510C AliSimulator — Phase 4: Memory Initialization, OSAL, Tasks and First Display Write
+
+Continue from Reports 1, 2 and 3. Do not repeat completed work.
+
+Use the original vendor ABS firmware and the same C3503 / 0xC000 profile.
+
+## A. Complete the zero-fill investigation
+
+Phase 3 established:
+
+- Maincode begins at `0x80000200`.
+- Decompressed size is 9,773,336 bytes.
+- The image ends at `0x80952318`.
+- A zero-fill loop begins at approximately `0x80001220`.
+- Initial A0 = `0x80952318`.
+- Initial A1 = `0x80D4B270`.
+- The loop was still active at callback 100,000.
+
+Now:
+
+1. Trace until the loop exits.
+2. Record the exact final A0 and A1.
+3. Capture all store addresses and their values.
+4. Determine whether the loop clears one contiguous region.
+5. Identify the next function or initialization operation.
+6. Find subsequent memory-copy and relocation routines.
+7. Identify initialized-data and zero-initialized-data boundaries where possible.
+8. Do not label any region BSS without supporting evidence.
+
+Produce `memory_initialization.csv` and a memory-region report.
+
+## B. Locate OSAL and task creation
+
+Search the actual vendor maincode for:
+
+- Task creation and task registration routines.
+- Task control block initialization.
+- Stack allocation and initialization.
+- Semaphore and mutex initialization.
+- Message queue initialization.
+- Timer creation.
+- Interrupt registration.
+- Scheduler initialization and startup.
+- First application task.
+
+Use both static analysis and runtime evidence.
+
+For every identified function, record:
+
+- Address.
+- Caller address.
+- Function entry and return.
+- Input arguments.
+- Relevant register values.
+- Important memory writes.
+- Confidence and evidence.
+
+Do not assign OSAL names merely because a function resembles a familiar RTOS routine. Use VERIFIED, INFERRED or UNKNOWN.
+
+Produce:
+- `osal_function_candidates.csv`
+- `task_creation_trace.csv`
+- `scheduler_trace.csv`
+- `task_control_blocks.md`
+
+## C. Find the first framebuffer write
+
+The previous report identified a GMA head with:
+
+- Bitmap address `0x018DEA80`.
+- Dimensions 1280 × 720.
+- Pitch 2560.
+- Format value 5 in the emulator's model.
+
+Do not assume this remains the framebuffer address throughout execution.
+
+1. Identify the actual guest memory mapping corresponding to the bitmap address.
+2. Install targeted write watchpoints on the relevant guest memory region.
+3. Capture the first nonzero pixel or framebuffer write.
+4. Record guest PC, instruction, address, value, task/context if identifiable, and estimated instruction count.
+5. Identify the caller and surrounding function.
+6. Determine whether the first write is a background fill, logo, text, channel overlay or another object.
+7. Follow the display-engine configuration and DMA/list setup.
+8. Capture the first change in display output and compare it with the initial black frame.
+
+If the emulator cannot expose a write watchpoint for the physical framebuffer address, document the exact mapping or instrumentation limitation. Do not silently substitute a periodic screenshot.
+
+Produce:
+- `first_framebuffer_writes.csv`
+- `framebuffer_mapping.md`
+- `display_first_write_trace.csv`
+- `display_sequence.md`
+
+## D. Identify OSD drawing routines
+
+Follow the first visible output to the drawing functions.
+
+Investigate:
+- Font rendering.
+- Bitmap drawing.
+- Rectangle and line drawing.
+- Text layout.
+- OSD layer management.
+- Alpha/blending settings.
+- Channel-information overlay.
+- Signal and quality bar drawing.
+
+Where possible, identify the source string or data structure used for the visible channel information.
+
+Do not assume that the displayed channel name is hardcoded in maincode.
+
+Produce `osd_function_candidates.csv`.
+
+## E. Analyze the three decompressed buffers
+
+Continue the work on:
+
+- `0x80000200`, 9,773,336 bytes.
+- `0x80D89000`, 13,778 bytes.
+- `0x8113F000`, 443,660 bytes.
+
+Find their first later guest reads and writes.
+
+Determine whether the commondata and OSD-string buffers contain:
+- Configuration tables.
+- Language strings.
+- Font data.
+- OSD resources.
+- Application data.
+- Other structures.
+
+Produce `decompressed_buffer_usage.csv`.
+
+## F. Preserve realistic execution
+
+Run two complementary modes:
+
+1. Minimally instrumented execution to preserve normal simulator behavior.
+2. Detailed targeted instruction and memory tracing for specific regions.
+
+Document any differences introduced by instrumentation.
+
+Do not treat full-hook mode results as identical to fast-mode execution.
+
+Keep CRC modes separate and compare only equivalent execution checkpoints.
+
+## G. Deliverables
+
+Create:
+
+`analysis_output/phase4/`
+
+Include:
+
+- `PHASE4_REPORT.md`
+- `memory_initialization.csv`
+- `osal_function_candidates.csv`
+- `task_creation_trace.csv`
+- `scheduler_trace.csv`
+- `task_control_blocks.md`
+- `first_framebuffer_writes.csv`
+- `framebuffer_mapping.md`
+- `display_first_write_trace.csv`
+- `display_sequence.md`
+- `osd_function_candidates.csv`
+- `decompressed_buffer_usage.csv`
+- `unknowns_and_blockers.md`
+- Raw logs, snapshots and reproducible commands.
+
+Preserve Reports 1, 2 and 3 without modification.
+
+Every conclusion must be classified as VERIFIED, INFERRED or UNKNOWN.
+
+The objective is to establish this execution chain:
+
+ABS load → bootloader → maincode decompression → maincode entry → memory initialization → OSAL initialization → task creation → scheduler → application initialization → framebuffer write → display output.
+
+Do not claim completion where evidence is missing.
+
+My conclusion: Phase 3 is a genuine milestone. We now have a much more concrete picture of what the emulator does after loading the ABS image. Phase 4 should uncover the transition from low-level startup into the receiver's operating system and graphics application—the most valuable remaining part of this investigation.

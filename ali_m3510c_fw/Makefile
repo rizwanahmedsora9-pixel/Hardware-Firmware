@@ -50,7 +50,7 @@ LIB_SRCS := os/libc_min.c os/osal.c os/int64_math.c drivers/hal_ali3510c.c \
             drivers/hal_flash.c drivers/hal_demux.c drivers/driver_ir.c app/flash_db.c \
             app/si_parser.c app/epg_eit.c app/usb_db_backup.c \
             app/usb_ota_upgrade.c net/net_lwip_glue.c net/sat2ip_server.c
-HOST_TESTS := db demux ir si int64 libc usb sat2ip osd menu
+HOST_TESTS := db demux ir si int64 libc usb sat2ip osd menu flash_bounds
 
 # Full UI stack (everything except main.c) for graphics + menu engine host tests.
 UI_SRCS := $(filter-out main.c,$(SRCS))

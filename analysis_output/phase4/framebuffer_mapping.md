@@ -1,0 +1,5 @@
+# Framebuffer mapping
+
+**VERIFIED (simulator source and Phase 3):** `src/simulator.py:539-541` maps the same low RAM buffer at guest bases `0x00000000`, `0x80000000`, and `0xa0000000`. The Phase 3 sampled GMA head specified bitmap physical `0x018dea80`, so its candidate guest aliases in that simulator mapping are `0x018dea80`, `0x818dea80`, and `0xa18dea80`. `src/gma_capture.py` specifies that heads can change and be chained; this address was one later sampled head, not necessarily the initial framebuffer. The simulator model may also write RAM via modeled GE, bypassing CPU store hooks.
+
+**UNKNOWN:** Which address/head existed at the true first update, the writer and first write. No framebuffer write watchpoint was installed in Phase 4. Prior raw hook attempts caused `UC_ERR_EXCEPTION` (Phase 3 attempt1/2), but these do not prove that every targeted watchpoint is impossible. A future controlled probe must capture dynamic head changes, CPU and modeled GE writes, and distinguish aliases and host writes; compare against a separate minimally instrumented run. Screenshot sampling is not substituted for this evidence. No hardware mapping is established.
