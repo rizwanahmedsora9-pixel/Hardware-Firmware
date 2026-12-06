@@ -44,6 +44,7 @@
       4,
       3
     ],
+    "previewStretch": true,
     "remoteReadyText": "[boot] init complete",
     "note": "Auto-matches any 4 MiB C3503C image named ali_m3510c_fw.abs when placed in AliSimulator's dumps/ directory (adjacent <image>.abs.json always takes precedence). Sets device.irCoding='nec' and supplies irKeyTable/irKeyNames parsed from drivers/driver_ir.c. Verified spec keys (5): MENU=0x09, UP=0x40, DOWN=0x19, OK=0x44, EXIT=0x45. Unverified handset hypotheses (29) come from k_unverified_map[]; unmapped GUI buttons are omitted.",
     "irKeyTable": {

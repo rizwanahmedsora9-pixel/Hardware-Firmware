@@ -134,9 +134,18 @@ Rendered from the real drawing code on a PC (`make preview`), not mock-ups:
 | ![menu](docs/images/osd-menu.png) | ![banner](docs/images/osd-banner.png) |
 | Main menu, generated 8×16 font | Channel banner with lock, SNR and EPG |
 
-AliSimulator preview of the widened menu, fitted to the centred 4:3 PAL picture:
+Earlier aspect-preserving capture of the widened menu (kept as a record of the
+first fit implementation):
 
-![AliSimulator menu auto-fit](docs/images/alisim-menu-autofit-2026-12-06.png)
+![AliSimulator menu, aspect-preserving fit](docs/images/alisim-menu-autofit-2026-12-06.png)
+
+The current TV preview stretches **every** 720x576 frame across the full
+1280x720 canvas, not only the Main Menu. These headless captures show two
+separate firmware screens using the same global scaling path:
+
+| Main Menu | Setup Channel |
+|---|---|
+| ![Main Menu stretched to preview](docs/images/alisim-menu-full-stretch-2026-12-06.png) | ![Setup Channel stretched to preview](docs/images/alisim-setup-full-stretch-2026-12-06.png) |
 
 ## Design notes worth knowing
 

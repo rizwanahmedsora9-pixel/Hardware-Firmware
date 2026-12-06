@@ -15,8 +15,9 @@ match in `dumps/`) for this custom C3503C firmware:
      `ir_remote.find_key_table(ram)` cannot discover keys automatically.
   3. `simulator.remoteReadyText` — the TV GUI holds remote input until the
      firmware prints its init-complete marker, so startup clicks are not lost.
-  4. `simulator.nativeResolution` and `simulator.displayAspect` — the TV GUI
-     fits the PAL OSD into its preview while preserving the intended 4:3 shape.
+  4. `simulator.nativeResolution`, `displayAspect` and `previewStretch` — the TV GUI
+     stretches every PAL screen across the full preview by default; profiles can
+     disable it to retain a centred 4:3 picture with side bars.
 
 Scancodes are parsed directly from `drivers/driver_ir.c` (single source of
 truth) and converted to AliSimulator's 16-bit table code (`ir16`) for standard
@@ -106,7 +107,7 @@ SCHEMA: dict[str, list[str] | None] = {
     "source": ["url", "site", "author", "date", "login", "note"],
     "simulator": [
         "boots", "application", "display", "panelText",
-        "nativeResolution", "displayAspect", "remoteReadyText", "note",
+        "nativeResolution", "displayAspect", "previewStretch", "remoteReadyText", "note",
     ],
     "desc": None,
 }
@@ -288,6 +289,7 @@ def build_sidecar(
             "panelText": "",
             "nativeResolution": [720, 576],
             "displayAspect": [4, 3],
+            "previewStretch": True,
             "remoteReadyText": "[boot] init complete",
             "note": (
                 "Custom freestanding C99 firmware (ali_m3510c_fw). Sets device.irCoding='nec' "
@@ -414,6 +416,7 @@ def build_filename_profile(
             "panelText": "",
             "nativeResolution": [720, 576],
             "displayAspect": [4, 3],
+            "previewStretch": True,
             "remoteReadyText": "[boot] init complete",
             "note": (
                 f"Auto-matches any 4 MiB C3503C image named {clean_name} when placed in "
@@ -530,8 +533,9 @@ def verify_filename_profile(
     sim = data.get("simulator") if isinstance(data.get("simulator"), dict) else {}
     if sim.get("remoteReadyText") != "[boot] init complete":
         issues.append(f"{sidecar_path.name}: simulator.remoteReadyText must match firmware init marker")
-    if sim.get("nativeResolution") != [720, 576] or sim.get("displayAspect") != [4, 3]:
-        issues.append(f"{sidecar_path.name}: simulator display geometry must be PAL 720x576, 4:3")
+    if (sim.get("nativeResolution") != [720, 576] or sim.get("displayAspect") != [4, 3]
+            or sim.get("previewStretch") is not True):
+        issues.append(f"{sidecar_path.name}: expected PAL 720x576, 4:3 source, previewStretch=true")
     if sim.get("autoMatchFilename") != expected_filename:
         issues.append(
             f"{sidecar_path.name}: simulator.autoMatchFilename="
@@ -620,8 +624,9 @@ def verify_sidecar(
     sim = data.get("simulator") if isinstance(data.get("simulator"), dict) else {}
     if sim.get("remoteReadyText") != "[boot] init complete":
         issues.append(f"{sc_path.name}: simulator.remoteReadyText must match firmware init marker")
-    if sim.get("nativeResolution") != [720, 576] or sim.get("displayAspect") != [4, 3]:
-        issues.append(f"{sc_path.name}: simulator display geometry must be PAL 720x576, 4:3")
+    if (sim.get("nativeResolution") != [720, 576] or sim.get("displayAspect") != [4, 3]
+            or sim.get("previewStretch") is not True):
+        issues.append(f"{sc_path.name}: expected PAL 720x576, 4:3 source, previewStretch=true")
     key_table = sim.get("irKeyTable")
     parsed_table: dict[int, int] = {}
     if not isinstance(key_table, dict) or not key_table:
@@ -689,6 +694,7 @@ def selftest() -> int:
         assert sc_data["simulator"]["remoteReadyText"] == "[boot] init complete"
         assert sc_data["simulator"]["nativeResolution"] == [720, 576]
         assert sc_data["simulator"]["displayAspect"] == [4, 3]
+        assert sc_data["simulator"]["previewStretch"] is True
         assert verify_sidecar(img, sc, driver_ir=DEFAULT_DRIVER_IR) == []
 
         # Mutate image -> SHA mismatch caught
