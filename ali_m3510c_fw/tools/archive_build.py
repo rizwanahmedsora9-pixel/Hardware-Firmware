@@ -9,6 +9,7 @@ Each archived build gets its own numbered folder under `ali_m3510c_fw/builds/`
       INDEX.md                   # auto-generated table of every saved build
       0001/
         firmware_0001.abs        # 4,194,304-byte NCRC image (simulator-only)
+        firmware_0001.abs.json   # AliSimulator sidecar (NEC coding + remote map)
         firmware_0001.abs.sha256 # standard sha256sum sidecar
         manifest.json            # build provenance, hashes, CRC, AliSimulator summary
         alisim-report.json       # attached after Gate 6 / `make alisim`
@@ -54,6 +55,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 FW_ROOT = HERE.parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import gen_alisim_sidecar  # noqa: E402
+import sync_alisim_sidecars  # noqa: E402
+
 DEFAULT_ARCHIVE_DIR = FW_ROOT / "builds"
 DEFAULT_POINTER = FW_ROOT / "build" / ".last_archived.json"
 
@@ -246,17 +252,30 @@ def archive_build(
         f"{abs_sha}  {abs_name}\n", encoding="utf-8"
     )
 
+    now_dt = dt.datetime.now(dt.timezone.utc)
+    now_utc = now_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    sidecar_name = f"{abs_name}.json"
+    try:
+        gen_alisim_sidecar.write_sidecar(
+            dest_abs,
+            folder / sidecar_name,
+            build_date=now_dt.strftime("%Y-%m-%d"),
+        )
+    except gen_alisim_sidecar.SidecarError as exc:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise ArchiveError(f"failed to generate AliSimulator sidecar: {exc}") from exc
+
     repack_data: dict[str, object] = {}
     if manifest_src is not None and manifest_src.is_file():
         repack_data = json.loads(manifest_src.read_text(encoding="utf-8"))
 
-    now_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     record = {
         "seq": seq,
         "seq_str": seq_str,
         "created_utc": now_utc,
         "label": label.strip(),
         "abs_filename": abs_name,
+        "alisim_sidecar": sidecar_name,
         "abs_bytes": size,
         "abs_sha256": abs_sha,
         "container": "ALi NCRC 4 MiB (simulator/research only — do not flash)",
@@ -280,6 +299,8 @@ def archive_build(
         )
 
     regenerate_index(archive_dir)
+    if archive_dir.resolve() == DEFAULT_ARCHIVE_DIR.resolve():
+        sync_alisim_sidecars.sync_all(builds_dir=archive_dir)
     print(f"archived build #{seq_str}: {dest_abs} (4 MiB, sha256 {abs_sha[:16]}...)")
     return folder
 
@@ -435,6 +456,13 @@ def verify_archive(archive_dir: Path) -> int:
             got_line = sha_path.read_text(encoding="utf-8").strip()
             if got_line != expected_line:
                 problems.append(f"{seq_str}: .sha256 sidecar mismatch")
+        sc_issues = gen_alisim_sidecar.verify_sidecar(abs_path, folder / f"{abs_name}.json")
+        for issue in sc_issues:
+            problems.append(f"{seq_str}: {issue}")
+
+    if archive_dir.resolve() == DEFAULT_ARCHIVE_DIR.resolve():
+        for issue in sync_alisim_sidecars.verify_all(builds_dir=archive_dir):
+            problems.append(f"alisimulator/sidecars: {issue}")
 
     if problems:
         for p in problems:
@@ -488,8 +516,10 @@ def selftest() -> int:
 
         f1 = archive_build(a1, arch, manifest_src=m1, label="first", pointer_path=ptr)
         assert f1.name == "0001" and (f1 / "firmware_0001.abs").is_file()
+        assert (f1 / "firmware_0001.abs.json").is_file()
         f2 = archive_build(a2, arch, label="second", pointer_path=ptr)
         assert f2.name == "0002" and (f2 / "firmware_0002.abs").is_file()
+        assert (f2 / "firmware_0002.abs.json").is_file()
         f2_dedup = archive_build(a2, arch, dedup=True, pointer_path=ptr)
         assert f2_dedup.name == "0002"
         f3 = archive_build(a2, arch, dedup=False, pointer_path=ptr)
@@ -532,7 +562,15 @@ def selftest() -> int:
         idx = (arch / "INDEX.md").read_text(encoding="utf-8")
         assert "firmware_0001.abs" in idx and "firmware_0004.abs" in idx and "**PASS** (2/2, 6/6 keys)" in idx
 
-        # 4. Verify passes on intact archive and catches corruption
+        # 4. Verify passes on intact archive and catches image & sidecar corruption
+        assert verify_archive(arch) == 0
+        sc_f3 = f3 / "firmware_0003.abs.json"
+        sc_orig = sc_f3.read_text(encoding="utf-8")
+        sc_bad = json.loads(sc_orig)
+        sc_bad["device"]["irCoding"] = "ext00"
+        sc_f3.write_text(json.dumps(sc_bad), encoding="utf-8")
+        assert verify_archive(arch) == 1
+        sc_f3.write_text(sc_orig, encoding="utf-8")
         assert verify_archive(arch) == 0
         with (f1 / "firmware_0001.abs").open("r+b") as fh:
             fh.seek(0x22000)

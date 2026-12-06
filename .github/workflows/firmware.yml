@@ -51,7 +51,9 @@ jobs:
             ali_m3510c_fw/build/llvm/ali_m3510c_fw.bin
             ali_m3510c_fw/build/llvm/fw.map
             ali_m3510c_fw/build/ali_m3510c_fw.abs
+            ali_m3510c_fw/build/ali_m3510c_fw.abs.json
             ali_m3510c_fw/build/ali_m3510c_fw.abs.manifest.json
             ali_m3510c_fw/build/FIRMWARE.BIN
             ali_m3510c_fw/build/alisim-full/
+            alisimulator/sidecars/
           if-no-files-found: error

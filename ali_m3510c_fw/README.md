@@ -38,13 +38,22 @@ make full          # or ./tools/full_pipeline.sh (auto-unpacks vendor AliSimulat
 make full LABEL="baseline"                 # tag the numbered build saved in builds/NNNN/
 make alisim        # fast edit-C loop: rebuild if changed, repack 4 MiB .abs, run AliSimulator
 make alisim KEYS=09,19,44                  # override the hex NEC remote key script
-make builds-verify                         # verify SHA-256 of every archived 4 MiB build
+make alisim-sync                           # sync ../alisimulator/sidecars/ into AliSimulator dumps/
+make alisim-gui                            # launch AliSimulator TV GUI with all sidecars loaded
+make builds-verify                         # verify SHA-256 & sidecars of every archived 4 MiB build
 ```
 
 Every `make full`, `make alisim`, or `make abs` automatically archives the new
-4 MiB NCRC `.abs` (plus SHA-256, `manifest.json`, and AliSimulator report/UART/display
-PNGs) in its own sequential folder under [`builds/`](builds/README.md) (`0001/firmware_0001.abs`,
-`0002/firmware_0002.abs`, …) and updates [`builds/INDEX.md`](builds/INDEX.md).
+4 MiB NCRC `.abs` together with its AliSimulator remote sidecar (`firmware_NNNN.abs.json`
+setting `device.irCoding="nec"` and `simulator.irKeyTable`/`irKeyNames` from
+`drivers/driver_ir.c`), copies the sidecar into the central registry at
+[`../alisimulator/sidecars/`](../alisimulator/sidecars/INDEX.md) (alongside reusable
+`ali_m3510c_fw.abs.json` and `repacked.abs.json` `autoMatchFilename` profiles), and
+syncs all sidecars into AliSimulator's `dumps/` folder so every new build matches
+without remote key errors. SHA-256, `manifest.json`, and AliSimulator report/UART/display
+PNGs are saved in each sequential folder under [`builds/`](builds/README.md)
+(`0001/firmware_0001.abs`, `0002/firmware_0002.abs`, …) and indexed in
+[`builds/INDEX.md`](builds/INDEX.md).
 Pass `ARCHIVE=0` (or `--no-archive`) to skip saving. Set
 `ALISIM_SRC=/path/to/AliSimulator_Repacked_Remote_App/src` only if you want to
 override the bundled `../vendor/AliSimulator_Repacked_Remote_App_Source.zip`

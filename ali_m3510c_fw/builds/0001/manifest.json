@@ -28,10 +28,10 @@
     "dump_sha256": "469a1f0be5600b3bd69962105c54774256607d3cd6268993ccbb1812e39b00f6"
   },
   "alisim": {
-    "recorded_utc": "2026-12-06T06:53:25Z",
+    "recorded_utc": "2026-12-06T07:18:36Z",
     "ok": true,
-    "stages_passed": 8,
-    "stages_total": 8,
+    "stages_passed": 9,
+    "stages_total": 9,
     "keys_summary": "6/6 keys",
     "family": "C3503",
     "variant": "0xC000",
@@ -56,5 +56,6 @@
         "screens/abs-06-45-display.png"
       ]
     }
-  }
+  },
+  "alisim_sidecar": "firmware_0001.abs.json"
 }

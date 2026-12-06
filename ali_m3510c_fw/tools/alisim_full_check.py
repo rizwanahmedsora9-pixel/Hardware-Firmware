@@ -149,21 +149,33 @@ def save_rgb_via_vendor(path: Path, fb: np.ndarray) -> int:
     return int(mask.sum())
 
 
-def capture_display(sim, path: Path) -> tuple[int, bool]:
+def capture_display(sim, path: Path) -> tuple[int, bool, np.ndarray | None]:
     """The display engine's own output (what a TV would show), non-black pixels."""
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         rgb = sim.capture_screen(str(path))
-        return int(rgb.any(axis=2).sum()), True
+        return int(rgb.any(axis=2).sum()), True, rgb
     except Exception as exc:                      # pragma: no cover - vendor path
         print(f"  (display capture raised: {exc})")
-        return 0, False
+        return 0, False, None
 
 
-def press(sim, regs, command: int, label: str, expect: str, budget: int = 40_000_000):
+def press(sim, regs, command: int, label: str, expect: str, budget: int = 40_000_000,
+          use_press_key: bool = False):
     before = len(uart_text(sim))
     t0 = time.time()
-    sim.ir_send_nec(0x00, command, label=f"scancode 0x{command:02X}")
+    if use_press_key:
+        try:
+            addr, sent_cmd = sim.press_key(label)
+        except Exception as exc:
+            return False, f"press_key({label!r}) raised {type(exc).__name__}: {exc}"
+        if (addr, sent_cmd) != (0x00, command):
+            return False, (
+                f"press_key({label!r}) sent (0x{addr:02X}, 0x{sent_cmd:02X}), "
+                f"expected (0x00, 0x{command:02X})"
+            )
+    else:
+        sim.ir_send_nec(0x00, command, label=f"scancode 0x{command:02X}")
     pc_reg = regs[0]
     target = sim.instruction_count + budget
     while (sim.instruction_count < target and
@@ -285,6 +297,61 @@ def main() -> int:
                          f"{args.abs} is not a 4 MiB NCRC image")
         else:
             sim.loadFile(str(args.abs))
+            # Validate AliSimulator's adjacent <image>.abs.json sidecar using
+            # the vendor dump_catalog loader itself so TV GUI remote input
+            # (sim.ir_coding == "nec" + simulator.irKeyTable/irKeyNames) cannot
+            # silently break behind raw ir_send_nec() injection.
+            import dump_catalog
+            import ir_remote
+            sc_path = Path(str(args.abs) + ".json")
+            sc_data = dump_catalog.load(str(args.abs))
+            if sc_data is None:
+                sc_source = "none"
+            elif sc_path.is_file():
+                sc_source = "adjacent"
+            elif ((sc_data.get("simulator") or {}).get("autoMatchFilename") == args.abs.name):
+                sc_source = f"autoMatchFilename:{args.abs.name}"
+            else:
+                hm = dump_catalog.matching_sidecar(str(args.abs))
+                sc_source = (
+                    f"catalog:{hm['algorithm']}:{os.path.basename(hm['path'])}"
+                    if hm else "override"
+                )
+            sc_problems = dump_catalog.problems(str(args.abs), sc_data) if sc_data is not None else [
+                f"no adjacent sidecar ({sc_path.name}) and no matching sidecar in dumps/"
+            ]
+            ir_table = dump_catalog.ir_key_table(str(args.abs)) or {}
+            ir_names = dump_catalog.ir_key_names(str(args.abs)) or {}
+            missing_vks = [nm for nm, vk in ir_names.items() if vk not in ir_table]
+            if missing_vks:
+                sc_problems.append(f"irKeyNames missing from irKeyTable: {missing_vks}")
+            if not ir_table:
+                sc_problems.append("simulator.irKeyTable missing or empty")
+            if not ir_names:
+                sc_problems.append("simulator.irKeyNames missing or empty")
+            c3503_default = bool(getattr(sim, "_ir_coding_c3503_default", False))
+            if sim.ir_coding != "nec" or c3503_default:
+                sc_problems.append(
+                    f"expected ir_coding='nec' from sidecar, got {sim.ir_coding!r} "
+                    f"(c3503_default={c3503_default})"
+                )
+            sc_ok = (sc_data is not None) and (not sc_problems)
+            record["alisim_sidecar"] = {
+                "path": str(sc_path),
+                "loaded": sc_data is not None,
+                "source": sc_source,
+                "ir_coding": sim.ir_coding,
+                "c3503_default": c3503_default,
+                "vkeys": len(ir_table),
+                "button_names": len(ir_names),
+                "problems": sc_problems,
+            }
+            report.stage(
+                "AliSimulator sidecar (.abs.json)", sc_ok,
+                f"source={sc_source} ir_coding={sim.ir_coding} vkeys={len(ir_table)} "
+                f"names={len(ir_names)} schema_problems=0"
+                if sc_ok else "; ".join(sc_problems),
+            )
             # A decompression destination alone is not proof of execution. Record
             # the first actual Unicorn instruction callback at the load address.
             from unicorn import UC_HOOK_CODE
@@ -325,7 +392,7 @@ def main() -> int:
             if ok:
                 fb = framebuffer(sim)
                 opaque = save_rgb_via_vendor(out / "abs-00-boot.png", fb)
-                nonblack, ran = capture_display(sim, out / "abs-00-boot-display.png")
+                nonblack, ran, prev_rgb = capture_display(sim, out / "abs-00-boot-display.png")
                 record["shots"].append({"stage": "abs-boot", "opaque": opaque,
                                         "display_nonblack": nonblack})
                 report.sidecar("display", "OK" if ran and opaque > 20000 and nonblack > 20000 else "WARN",
@@ -344,30 +411,58 @@ def main() -> int:
                 report.sidecar("front-panel", "OK" if led else "WARN", led or "no CH455 state")
                 sim_ok, script = (not args.no_keys), args.keys
                 steps = _script(script) if (sim_ok and script) else []
+                default_walk = (script == ",".join(f"{c:02x}" for _, c, _ in KEY_SCRIPT))
                 if steps:
                     passed = 0
+                    via_press_key = 0
+                    visual_ok = 0
                     for step, (name, command) in enumerate(steps, 1):
+                        can_pk = sc_ok and (name.upper() in ir_names) and (
+                            ir_remote.frame_from_ir16(ir_table[ir_names[name.upper()]], sim.ir_coding)
+                            == (0x00, command, None)
+                        )
                         got, new = press(sim, regs, command, name,
-                                         rf"\[key\] scancode 0x{command:02X}")
+                                         rf"\[key\] scancode 0x{command:02X}",
+                                         use_press_key=can_pk)
+                        if can_pk and got:
+                            via_press_key += 1
                         if got:
                             passed += 1
                         fb = framebuffer(sim)
                         opaque = save_rgb_via_vendor(out / f"abs-{step:02d}-{command:02X}.png", fb)
-                        key_nonblack, _ = capture_display(
+                        key_nonblack, _, cur_rgb = capture_display(
                             sim, out / f"abs-{step:02d}-{command:02X}-display.png")
+                        changed_px = (
+                            int((cur_rgb != prev_rgb).any(axis=2).sum())
+                            if (cur_rgb is not None and prev_rgb is not None and cur_rgb.shape == prev_rgb.shape)
+                            else 0
+                        )
+                        if changed_px > 0:
+                            visual_ok += 1
+                        prev_rgb = cur_rgb
+                        method = "press_key" if can_pk else "ir_send_nec"
                         record["shots"].append({
                             "stage": f"abs-{step:02d}-{command:02X}",
                             "key": name,
                             "scancode": f"0x{command:02X}",
+                            "method": method,
                             "consumed": got,
                             "opaque": opaque,
                             "display_nonblack": key_nonblack,
+                            "changed_display_px": changed_px,
                         })
-                        print(f"    key {name:<6} 0x{command:02X}: "
+                        print(f"    key {name:<6} 0x{command:02X} [{method}]: "
                               f"{'consumed' if got else 'NOT CONSUMED'} -> {new[:70]!r} "
-                              f"({opaque:,} px)")
-                    report.stage("remote script (.abs)", passed == len(steps),
-                                 f"{passed}/{len(steps)} NEC keys consumed")
+                              f"({opaque:,} px, delta {changed_px:,} px)")
+                    keys_ok = (passed == len(steps)) and (
+                        not default_walk or (via_press_key == len(steps) and visual_ok == len(steps))
+                    )
+                    report.stage(
+                        "remote script (.abs)", keys_ok,
+                        f"{passed}/{len(steps)} NEC keys consumed "
+                        f"({via_press_key}/{len(steps)} via press_key, "
+                        f"{visual_ok}/{len(steps)} display redraws)",
+                    )
             (out / "abs-uart.log").write_text(uart_text(sim), encoding="utf-8", errors="replace")
             report.stage("nonzero final PC (.abs)", (sim.mu.reg_read(regs[0]) & ~1) != 0,
                          f"PC=0x{sim.mu.reg_read(regs[0]):08X} after the run")
@@ -419,7 +514,7 @@ def main() -> int:
         if ok:
             fb = framebuffer(sim)
             opaque = save_rgb_via_vendor(out / "flat-00-boot.png", fb)
-            nonblack, _ = capture_display(sim, out / "flat-00-boot-display.png")
+            nonblack, _, _ = capture_display(sim, out / "flat-00-boot-display.png")
             report.sidecar("display", "OK" if opaque > 20000 else "WARN",
                            f"flat: {opaque:,} px opaque, {nonblack:,} px display")
         (out / "flat-uart.log").write_text(uart_text(sim), encoding="utf-8", errors="replace")
@@ -440,6 +535,16 @@ def main() -> int:
 
 def _script(keys: str) -> list[tuple[str, int]]:
     names = {0x09: "MENU", 0x19: "DOWN", 0x40: "UP", 0x44: "OK", 0x45: "EXIT"}
+    try:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import gen_alisim_sidecar
+        spec, unverified = gen_alisim_sidecar.parse_driver_ir()
+        for cmd, key_const in spec + unverified:
+            _vk, btn_names = gen_alisim_sidecar.KEY_TO_VKEY_AND_NAMES[key_const]
+            names[cmd] = btn_names[0]
+    except Exception:
+        pass
     out = []
     for part in keys.split(","):
         part = part.strip()

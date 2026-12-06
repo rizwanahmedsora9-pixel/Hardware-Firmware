@@ -19,6 +19,7 @@ builds/
 ├── INDEX.md                   # Auto-generated summary table of every build
 ├── 0001/
 │   ├── firmware_0001.abs      # 4 MiB ALi NCRC image (boots natively in AliSimulator)
+│   ├── firmware_0001.abs.json # AliSimulator sidecar (device.irCoding="nec" + remote key map)
 │   ├── firmware_0001.abs.sha256
 │   ├── manifest.json          # Git rev, timestamp, label, payload/CRC/dump hashes, AliSimulator summary
 │   ├── alisim-report.json     # Attached automatically after Gate 6 / `make alisim`
@@ -27,6 +28,14 @@ builds/
 └── 0002/
     └── ...
 ```
+
+> **Using remote buttons in AliSimulator (`tv_gui.py`):** every build's
+> `firmware_NNNN.abs.json` is stored both beside the image here **and** in the
+> central sidecar folder [`../../alisimulator/sidecars/`](../../alisimulator/sidecars/INDEX.md)
+> (automatically synced into AliSimulator's `dumps/` folder via `make alisim-sync`,
+> together with reusable `ali_m3510c_fw.abs.json` and `repacked.abs.json` profiles).
+> Keep `JSON: Auto` and `IR: Auto` in `tv_gui.py` so `MENU` and remote keys work
+> even if you move or rename a `.abs` file.
 
 ## Useful commands
 
