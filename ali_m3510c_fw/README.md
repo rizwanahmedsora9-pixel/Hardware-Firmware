@@ -147,6 +147,15 @@ separate firmware screens using the same global scaling path:
 |---|---|
 | ![Main Menu stretched to preview](docs/images/alisim-menu-full-stretch-2026-12-06.png) | ![Setup Channel stretched to preview](docs/images/alisim-setup-full-stretch-2026-12-06.png) |
 
+Boot splash and no-signal state were checked through the same scaling path:
+
+| Booting | No Signal / No Program Found |
+|---|---|
+| ![Boot splash stretched to preview](docs/images/alisim-booting-full-stretch-2026-12-06.png) | ![No-signal page stretched to preview](docs/images/alisim-no-signal-full-stretch-2026-12-06.png) |
+
+The no-signal notification remains a centred card on a black live-TV background;
+its whole PAL raster is stretched, but the card itself is not a full-screen panel.
+
 ## Design notes worth knowing
 
 * **Two CRCs, on purpose.** The database uses IEEE 802.3 CRC32 (zlib-compatible,
