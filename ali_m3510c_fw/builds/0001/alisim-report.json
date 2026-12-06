@@ -6,6 +6,11 @@
       "detail": "e_entry=0x80000200 _start=0x80000200 main=0x80000250 first insn=0x40806000"
     },
     {
+      "name": "AliSimulator sidecar (.abs.json)",
+      "ok": true,
+      "detail": "ir_coding=nec vkeys=34 names=36 schema_problems=0"
+    },
+    {
       "name": "native guest entry execution",
       "ok": true,
       "detail": "PC=0x80000200 guest payload matches flat=True"
@@ -18,7 +23,7 @@
     {
       "name": "remote script (.abs)",
       "ok": true,
-      "detail": "6/6 NEC keys consumed"
+      "detail": "6/6 NEC keys consumed (6/6 via press_key, 6/6 display redraws)"
     },
     {
       "name": "nonzero final PC (.abs)",
@@ -70,14 +75,14 @@
   ],
   "images": {
     "abs": {
-      "path": "/home/user/Hardware-Firmware/ali_m3510c_fw/build/ali_m3510c_fw.abs",
+      "path": "ali_m3510c_fw/builds/0001/firmware_0001.abs",
       "bytes": 4194304,
       "family": "C3503",
       "variant": 49152,
       "booted": true
     },
     "flat": {
-      "path": "/home/user/Hardware-Firmware/ali_m3510c_fw/build/llvm/ali_m3510c_fw.bin",
+      "path": "ali_m3510c_fw/build/llvm/ali_m3510c_fw.bin",
       "bytes": 154862,
       "booted": true,
       "pc": "0x80003D74"
@@ -93,49 +98,61 @@
       "stage": "abs-01-09",
       "key": "MENU",
       "scancode": "0x09",
+      "method": "press_key",
       "consumed": true,
       "opaque": 261627,
-      "display_nonblack": 261627
+      "display_nonblack": 261627,
+      "changed_display_px": 246466
     },
     {
       "stage": "abs-02-19",
       "key": "DOWN",
       "scancode": "0x19",
+      "method": "press_key",
       "consumed": true,
       "opaque": 261627,
-      "display_nonblack": 261627
+      "display_nonblack": 261627,
+      "changed_display_px": 67900
     },
     {
       "stage": "abs-03-40",
       "key": "UP",
       "scancode": "0x40",
+      "method": "press_key",
       "consumed": true,
       "opaque": 261627,
-      "display_nonblack": 261627
+      "display_nonblack": 261627,
+      "changed_display_px": 67900
     },
     {
       "stage": "abs-04-44",
       "key": "OK",
       "scancode": "0x44",
+      "method": "press_key",
       "consumed": true,
       "opaque": 261627,
-      "display_nonblack": 261627
+      "display_nonblack": 261627,
+      "changed_display_px": 147277
     },
     {
       "stage": "abs-05-45",
       "key": "EXIT",
       "scancode": "0x45",
+      "method": "press_key",
       "consumed": true,
       "opaque": 261627,
-      "display_nonblack": 261627
+      "display_nonblack": 261627,
+      "changed_display_px": 147277
     },
     {
       "stage": "abs-06-45",
       "key": "EXIT",
       "scancode": "0x45",
+      "method": "press_key",
       "consumed": true,
       "opaque": 117638,
-      "display_nonblack": 117638
+      "display_nonblack": 117638,
+      "changed_display_px": 246466
     }
   ],
   "entry": {
@@ -147,12 +164,21 @@
     "first_insn": 1082155008,
     "text_addr": 2147484160
   },
+  "alisim_sidecar": {
+    "path": "ali_m3510c_fw/builds/0001/firmware_0001.abs.json",
+    "loaded": true,
+    "ir_coding": "nec",
+    "c3503_default": false,
+    "vkeys": 34,
+    "button_names": 36,
+    "problems": []
+  },
   "native_entry_execution": {
     "pc": "0x80000200",
     "sp": "0x81021540",
     "ra": "0x81001BC8",
     "first_bytes": "00608040",
-    "estimated_instructions": 6264600,
+    "estimated_instructions": 7007905,
     "guest_sha256": "5613cec7d0064c3e6f1dd8c4385b08167dea3807fd64db6ee027832b2bf2221c",
     "expected_sha256": "5613cec7d0064c3e6f1dd8c4385b08167dea3807fd64db6ee027832b2bf2221c",
     "matches_flat": true

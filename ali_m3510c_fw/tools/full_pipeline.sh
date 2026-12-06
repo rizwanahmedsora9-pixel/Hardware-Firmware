@@ -122,11 +122,14 @@ stage_pack() {
     --firmware "$BUILD/llvm/ali_m3510c_fw.bin" \
     --output "$BUILD/ali_m3510c_fw.abs" \
     --manifest "$BUILD/ali_m3510c_fw.abs.manifest.json" || return 1
+  python3 "$FW/tools/gen_alisim_sidecar.py" --abs "$BUILD/ali_m3510c_fw.abs" || return 1
   if [ "$ARCHIVE" -eq 1 ]; then
     local -a arch_args=(--abs "$BUILD/ali_m3510c_fw.abs"
                         --manifest "$BUILD/ali_m3510c_fw.abs.manifest.json")
     [ -n "$LABEL" ] && arch_args+=(--label "$LABEL")
     python3 "$FW/tools/archive_build.py" "${arch_args[@]}" || return 1
+  else
+    python3 "$FW/tools/sync_alisim_sidecars.py" || return 1
   fi
 }
 
@@ -179,6 +182,10 @@ printf '\n%d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"
 if [ -f "$BUILD/ali_m3510c_fw.abs" ]; then
   printf 'artefacts (simulator/research only — do not flash):\n'
   printf '  4 MiB NCRC .abs : %s/ali_m3510c_fw.abs\n' "$BUILD"
+  [ -f "$BUILD/ali_m3510c_fw.abs.json" ] && \
+    printf '  AliSim sidecar  : %s/ali_m3510c_fw.abs.json\n' "$BUILD"
+  [ -d "$ROOT/alisimulator/sidecars" ] && \
+    printf '  sidecar folder  : %s/alisimulator/sidecars/ (index: INDEX.md)\n' "$ROOT"
   printf '  raw maincode    : %s/llvm/ali_m3510c_fw.bin\n' "$BUILD"
   printf '  ALIFW01 OTA     : %s/FIRMWARE.BIN\n' "$BUILD"
   printf '  flat 4 MiB .bin : %s/full_4mb_flash.bin (erased bootloader)\n' "$BUILD"

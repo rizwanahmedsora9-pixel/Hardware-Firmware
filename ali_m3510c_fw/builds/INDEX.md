@@ -10,4 +10,4 @@ Total builds: **1** · latest: **`0001`**
 
 | # | Built (UTC) | Git rev | 4 MiB `.abs` file | SHA-256 (prefix) | Payload / MPEG-2 CRC | AliSimulator | Label |
 |---|---|---|---|---|---|---|---|
-| [`0001`](0001/) | 2026-12-06 06:52 | `74c06af` | [`firmware_0001.abs`](0001/firmware_0001.abs) | `683a17b75045` | 154,862 B / `0xD6111B27` | **PASS** (8/8, 6/6 keys) | baseline |
+| [`0001`](0001/) | 2026-12-06 06:52 | `74c06af` | [`firmware_0001.abs`](0001/firmware_0001.abs) | `683a17b75045` | 154,862 B / `0xD6111B27` | **PASS** (9/9, 6/6 keys) | baseline |

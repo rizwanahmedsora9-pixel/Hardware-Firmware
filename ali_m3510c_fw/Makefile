@@ -56,7 +56,7 @@ HOST_TESTS := db demux ir si int64 libc usb sat2ip osd menu flash_bounds
 # Full UI stack (everything except main.c) for graphics + menu engine host tests.
 UI_SRCS := $(filter-out main.c,$(SRCS))
 
-.PHONY: all llvm llvm-4mb verify abs alisim full builds-verify flash ota ota-llvm ota-check check test linker-check preview font flags clean
+.PHONY: all llvm llvm-4mb verify abs alisim alisim-sync alisim-list alisim-gui full builds-verify flash ota ota-llvm ota-check check test linker-check preview font flags clean
 
 all: $(TARGET).bin
 
@@ -92,10 +92,13 @@ abs: $(BUILD)/llvm/ali_m3510c_fw.bin
 	  --firmware build/llvm/ali_m3510c_fw.bin \
 	  --output build/ali_m3510c_fw.abs \
 	  --manifest build/ali_m3510c_fw.abs.manifest.json
+	python3 tools/gen_alisim_sidecar.py --abs build/ali_m3510c_fw.abs
 	@if [ "$(ARCHIVE)" = "1" ]; then \
 	  python3 tools/archive_build.py --abs build/ali_m3510c_fw.abs \
 	    --manifest build/ali_m3510c_fw.abs.manifest.json \
 	    --label "$(LABEL)"; \
+	else \
+	  python3 tools/sync_alisim_sidecars.py; \
 	fi
 
 # Boots the packed .abs through the emulator's own boot path (maincode CRC
@@ -120,7 +123,30 @@ alisim: abs
 full:
 	ARCHIVE="$(ARCHIVE)" LABEL="$(LABEL)" ./tools/full_pipeline.sh
 
-# Verify every archived numbered 4 MiB build under builds/.
+# Sync alisimulator/sidecars/ + INDEX.md (and copy into AliSimulator's dumps/
+# folder; pass ALISIM_DIR=/path/to/AliSimulator_Repacked_Remote_App or COPY_BUILDS=1).
+alisim-sync:
+	python3 tools/sync_alisim_sidecars.py \
+	  $(if $(ALISIM_DIR),--alisim-dir "$(ALISIM_DIR)",) \
+	  $(if $(filter 1,$(COPY_BUILDS)),--copy-builds,)
+
+# Print every AliSimulator sidecar registered in ../alisimulator/sidecars/.
+alisim-list:
+	python3 tools/sync_alisim_sidecars.py --list
+
+# Launch AliSimulator's interactive TV GUI with all builds & sidecars populated.
+alisim-gui:
+	@src="$$(./tools/resolve_alisim.sh)" || exit 1; \
+	  app_dir="$$(dirname "$$src")"; \
+	  python3 tools/sync_alisim_sidecars.py --alisim-dir "$$app_dir"; \
+	  img="$(ABS)"; \
+	  if [ -z "$$img" ]; then \
+	    img="$$(ls -1 builds/*/firmware_*.abs 2>/dev/null | sort | tail -n 1)"; \
+	  fi; \
+	  [ -n "$$img" ] || img="build/ali_m3510c_fw.abs"; \
+	  exec python3 "$$src/tv_gui.py" "$$img"
+
+# Verify every archived numbered 4 MiB build and ../alisimulator/sidecars/.
 builds-verify:
 	python3 tools/archive_build.py --verify
 
@@ -182,13 +208,17 @@ check:
 	  main.c os drivers app net boot 2>/dev/null | grep -v '^os/osal.c:' || true); \
 	  if [ -n "$$bad" ]; then echo "error: hosted libc header in freestanding code:"; echo "$$bad"; exit 1; fi; \
 	  echo "check: no libc headers in target sources"
-	@python3 -m py_compile tools/pack_fw.py tools/repack_ali_abs.py tools/archive_build.py \
-	  tools/verify_image.py tools/gen_font.py tools/symbols.py tools/alisim_boot.py \
-	  tools/alisim_full_check.py tests/test_linker_guards.py && echo "check: python tools compile"
+	@python3 -m py_compile tools/pack_fw.py tools/repack_ali_abs.py tools/gen_alisim_sidecar.py \
+	  tools/sync_alisim_sidecars.py tools/archive_build.py tools/verify_image.py \
+	  tools/gen_font.py tools/symbols.py tools/alisim_boot.py \
+	  tools/alisim_full_check.py tests/test_linker_guards.py && \
+	  echo "check: python tools compile"
 	@bash -n tools/build_llvm.sh tools/full_pipeline.sh tools/resolve_alisim.sh && \
 	  sh -n tools/setup_toolchain.sh && echo "check: shell scripts valid"
 	@python3 tools/pack_fw.py --selftest
 	@python3 tools/repack_ali_abs.py --selftest
+	@python3 tools/gen_alisim_sidecar.py --selftest
+	@python3 tools/sync_alisim_sidecars.py --selftest
 	@python3 tools/archive_build.py --selftest
 
 test: $(addprefix $(BUILD)/test_,$(HOST_TESTS))
