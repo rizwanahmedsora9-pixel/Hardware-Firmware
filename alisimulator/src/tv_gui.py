@@ -37,8 +37,8 @@ Top toolbar:
     family-scoped simulator policy is end-to-end tested on the HW102/C3503C
     build; other C3503 firmware has only best-effort IR coding.
 
-Keyboard: arrows, Enter = OK, Esc / Backspace = EXIT, M = MENU, I = INFO,
-0-9, PgUp / PgDn = CH+ / CH-, +/- = VOL, F1-F4 = red / green / yellow / blue.
+Keyboard: arrows, Enter = OK, Esc / Backspace = EXIT, Menu key or M = MENU,
+I = INFO, 0-9, PgUp / PgDn = CH+ / CH-, +/- = VOL, F1-F4 = red / green / yellow / blue.
 
 F5 (or the button under the remote) swaps the screen for the UART console:
 everything the firmware printed, and a line typed there is sent to its UART
@@ -136,7 +136,7 @@ ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _CTRL_TRANS = str.maketrans({i: "·" for i in range(32) if i not in (9, 10)})
 KEYMAP = {
     "Up": "UP", "Down": "DOWN", "Left": "LEFT", "Right": "RIGHT", "Return": "OK",
-    "KP_Enter": "OK", "Escape": "EXIT", "BackSpace": "EXIT", "m": "MENU", "i": "INFO",
+    "KP_Enter": "OK", "Escape": "EXIT", "BackSpace": "EXIT", "Menu": "MENU", "m": "MENU", "i": "INFO",
     "Prior": "CH+", "Next": "CH-", "plus": "VOL+", "minus": "VOL-", "KP_Add": "VOL+",
     "KP_Subtract": "VOL-", "F1": "RED", "F2": "GREEN", "F3": "YELLOW", "F4": "BLUE",
     "e": "EPG", "p": "POWER", "f": "FAV", "u": "MUTE", "a": "AUDIO", "s": "SUBTITLE",
