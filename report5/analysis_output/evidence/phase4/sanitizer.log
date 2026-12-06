@@ -1,5 +1,0 @@
-make: Entering directory '/home/user/Hardware-Firmware/ali_m3510c_fw'
-gcc -std=c99 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I. -Ios -Idrivers -Iapp -Inet tests/host_test_flash_bounds.c os/libc_min.c os/osal.c os/int64_math.c drivers/hal_ali3510c.c drivers/hal_flash.c drivers/hal_demux.c drivers/driver_ir.c app/flash_db.c app/si_parser.c app/epg_eit.c app/usb_db_backup.c app/usb_ota_upgrade.c net/net_lwip_glue.c net/sat2ip_server.c -o build/asan/test_flash_bounds
-make: Leaving directory '/home/user/Hardware-Firmware/ali_m3510c_fw'
-[flash] host RAM backend (4096 KiB emulated)
-PASS: flash bounds and no partial erase on invalid range

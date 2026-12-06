@@ -1,5 +1,0 @@
-Python 3.11.2
-gcc (Debian 12.2.0-14+deb12u1) 12.2.0
-v22.22.3
-0.15.2
-clang version 20.1.2 (https://github.com/ziglang/zig-bootstrap 7ef74e656cf8ddbd6bf891a8475892aa1afa6891)

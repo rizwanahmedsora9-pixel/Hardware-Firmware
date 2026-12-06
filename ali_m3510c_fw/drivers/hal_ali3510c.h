@@ -71,7 +71,7 @@ static inline uint32_t hal_soc_straps(void)  { return REG32(SOC_STRAP_REG); }
  * The line-status register is a BYTE at +5 (bit5 THRE, bit6 TEMT, bit0 DR);
  * reading it as a word at +4 returns 0 for ever and, at +5, is an unaligned
  * word load that traps on this core. Cross-checked against AliSimulator's
- * 16550 model (docs/VERIFICATION-ALISIMULATOR.md). */
+ * 16550 model (docs/verification/VERIFICATION-ALISIMULATOR.md). */
 #define UART0_BASE          0xB8018300UL
 #define UART0_DATA          (UART0_BASE + 0x00UL)   /* THR (write) / RBR (read) */
 #define UART0_STAT          (UART0_BASE + 0x05UL)   /* LSR: bit5 THRE, bit0 DR - byte access */
