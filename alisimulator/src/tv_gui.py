@@ -581,6 +581,14 @@ class TvGui:
             sidecar_profile = dump_catalog.load(dump) or {}
             profile_device = sidecar_profile.get("device") or {}
             profile_simulator = sidecar_profile.get("simulator") or {}
+            remote_ready_text = profile_simulator.get("remoteReadyText")
+            if not isinstance(remote_ready_text, str) or not remote_ready_text:
+                # Backward-compatible readiness gate for existing sidecars.
+                remote_ready_text = (
+                    "[boot] init complete"
+                    if "custom firmware" in str(profile_device.get("model", "")).lower()
+                    else None
+                )
             if self.signal_var.get():
                 sim.set_signal(True)
                 sim.attach_mux()
@@ -621,7 +629,13 @@ class TvGui:
                                                time.time() - w0)
             if pace_delay > 0:
                 time.sleep(pace_delay)
-            while not self.keys.empty():
+            uart_tail = "".join(uart[-4000:])
+            app = app or "Application version" in uart_tail or sim.ge_ops > 0
+            remote_ready = (remote_ready_text in uart_tail) if remote_ready_text else app
+            app = app or remote_ready
+            if not remote_ready and not self.keys.empty():
+                note = f"remote input waiting for firmware ready ({self.keys.qsize()} queued)"
+            while remote_ready and not self.keys.empty():
                 key = self.keys.get()
                 try:
                     if key == "__save__":
