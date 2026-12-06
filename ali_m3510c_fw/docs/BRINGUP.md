@@ -173,14 +173,10 @@ What that does **not** prove: any register write. Those are hypotheses until §4
   read `0x4F` §6.3). What is still unknown on silicon is how `0xB8070004` reaches
   its 2-wire bus (or which GPIOs carry SCL/SDA), and which DIG pin is leftmost.
 * **Wi-Fi hardware.** See above: the RT5370 driver is not in the tree.
-* **Executed code.** The image builds, is verified statically (`docs/BUILD.md`) and
-  now *executes* — in `sim/`, a MIPS32 interpreter plus a model of the registers
-  this firmware touches (`docs/SIMULATOR.md`). It boots, draws its menu, answers
-  the remote and round-trips its database through an emulated SPI NOR. It has
-  still never run on a receiver, and the simulator encodes the same assumptions
-  the firmware does — a wrong base address is wrong in both places and looks fine
-  in both. So §2 stands unchanged: the register maps remain hypotheses until §4
-  is walked.
+* **Execution on physical hardware.** The
+  [AliSimulator acceptance run](verification/VERIFICATION-PIPELINE-2026-12-05.md)
+  verified boot, menus and remote behavior in the C3503 model only. The image
+  has not run on a receiver; §4 still governs validation of the register maps.
 * **A full-chip image.** `make flash` needs a 4 MiB base, but an own-unit dump is
   not automatically compatible. The packer refuses the supplied NCRC dump; the
   matching flat layout and a safe loader/recovery path are still unverified.

@@ -1,9 +1,7 @@
 name: firmware
 
-# Build the firmware and verify its host-side and target image checks. The
-# separate AliSimulator packed-dump acceptance run is performed in the Arena
-# workspace because its dump and emulator source are not repository inputs.
-# Do not invoke the in-repository JavaScript simulator here.
+# Build the firmware and verify its host-side and target image checks.
+# AliSimulator packed-dump acceptance is run separately with `make alisim`.
 
 on:
   push:

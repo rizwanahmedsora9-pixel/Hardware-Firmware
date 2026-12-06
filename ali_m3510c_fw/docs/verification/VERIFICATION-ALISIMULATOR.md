@@ -1,9 +1,6 @@
 # Booting the firmware in the real ALi emulator (AliSimulator, C3503 model)
 
-`docs/verification/VERIFICATION-2026-12-05.md` covers the in-repo JS simulator (`sim/`). This file
-covers a second, independent run against **AliSimulator** — the full ALi SoC emulator
-shipped in `vendor/AliSimulator_Repacked_Remote_App_Source.zip` (Unicorn MIPS32 core, the real
-register map, the M6303 IR controller, the 16550 UART, GMA display, SPI flash).
+Emulator: `vendor/AliSimulator_Repacked_Remote_App_Source.zip` (C3503 model).
 
 Date: 2026-12-05. Image: `build/llvm/ali_m3510c_fw.bin` (LLVM, 154,190 bytes).
 
@@ -66,14 +63,6 @@ These were real register-map errors, not emulator quirks. All four are fixed
    samples, so the old "read a byte, look it up in a table" path could never
    decode anything even at the right address. `poll_mmio()` now reassembles the
    runs and feeds the same NEC edge decoder the GPIO fallback uses.
-
-All four had passed the JS simulator, because `sim/machine.js` shared the same
-assumptions (`R_UART_STAT = 0x18304`, `R_IR_DATA = 0x2e004`) and answered every
-register as a 32-bit word. That is exactly the failure mode `docs/BRINGUP.md` §2
-warns about: firmware and emulator agreeing on a wrong address. The JS machine
-model now implements the same registers, byte accesses included, and refuses to
-deliver a frame while `IRCCFG` bit 7 is clear — so it enforces the contract it
-previously ignored.
 
 ## Verified end to end on the real model
 

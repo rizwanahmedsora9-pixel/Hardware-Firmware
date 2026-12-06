@@ -8,7 +8,7 @@ exists so the next person does not have to rediscover that.
 
 | File | Size | Shape | Consumed by |
 |---|---|---|---|
-| `ali_m3510c_fw.bin` | 154,446 | raw maincode, first word is the entry instruction, **no header** | `sim/run.mjs`, `sim/ui.html`, `tools/alisim_boot.py` (loads at `0x80000200`), any flash programmer pointed at `0x020000` |
+| `ali_m3510c_fw.bin` | 154,446 | raw maincode, first word is the entry instruction, **no header** | `tools/alisim_boot.py` (loads at `0x80000200`), any flash programmer pointed at `0x020000` |
 | `FIRMWARE.BIN` | 154,482 | same payload behind a 36-byte `ALIFW01` header | the firmware's own USB/OTA upgrade path in `app/usb_ota_upgrade.c` |
 | `ali_m3510c_fw_full_4mb.bin` | 4,194,304 | whole-chip image, payload at `0x020000`, bootloader region `0xFF` | serial loader only |
 

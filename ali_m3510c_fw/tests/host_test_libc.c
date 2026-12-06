@@ -1,10 +1,8 @@
 /* Hosted test for the minimal formatter.
  *
- * Why this exists: the simulator ran the real image and printed
- * "[init] %-14s display" — the firmware's own boot log, mangled by its own
- * printf, because '-' (left justification) was not implemented. A formatter is
- * exactly the sort of code that is "obviously fine" until something reads the
- * output closely, so every flag combination the firmware uses is pinned here.
+ * Regression: the boot log printed "[init] %-14s display" because '-' (left
+ * justification) was not implemented. Test each flag combination used by the
+ * firmware.
  */
 #include "os/libc_min.h"
 #include "drivers/hal_ali3510c.h"
@@ -84,7 +82,7 @@ int main(void)
     CHECK_STR("ff  |", "%-4x|", 0xff);
     CHECK_STR("00deadbe", "%08x", 0xdeadbeu);
 
-    /* The line the simulator caught. */
+    /* Regression case for the boot log. */
     CHECK_STR("[init] display        ok", "[init] %-14s %s", "display", "ok");
     CHECK_STR("[init] sat2ip         ok", "[init] %-14s %s", "sat2ip", "ok");
     CHECK_STR("ab |", "%-3s|", "ab");

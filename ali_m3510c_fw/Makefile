@@ -7,7 +7,7 @@
 #   make verify     static checks of the built image (entry, layout, codegen)
 #   make abs        pack build/ali_m3510c_fw.abs (full 4 MiB image from the dump)
 #   make alisim     boot the packed .abs in AliSimulator, drive it, capture
-#   make full       the whole pipeline: check test build entries sim pack alisim
+#   make full       the whole pipeline: check test build entries pack alisim
 #   make ota        build/FIRMWARE.BIN for the USB upgrade path
 #   make check      host-side -Wall -Wextra -Werror check of every source
 #   make test       host unit tests (database, demux, IR, USB/OTA)
@@ -55,7 +55,7 @@ HOST_TESTS := db demux ir si int64 libc usb sat2ip osd menu flash_bounds
 # Full UI stack (everything except main.c) for graphics + menu engine host tests.
 UI_SRCS := $(filter-out main.c,$(SRCS))
 
-.PHONY: all llvm llvm-4mb verify abs alisim full sim sim-check flash ota ota-llvm ota-check check test linker-check preview font flags clean
+.PHONY: all llvm llvm-4mb verify abs alisim full flash ota ota-llvm ota-check check test linker-check preview font flags clean
 
 all: $(TARGET).bin
 
@@ -97,21 +97,6 @@ alisim: abs
 # Everything, in gate order, with a summary table.
 full:
 	./tools/full_pipeline.sh
-
-# The simulator: an interpreter for this image only (no vendor code, no flash
-# dump). `make sim` builds if needed and serves the page; `make sim-check` runs
-# the same thing headless and asserts the firmware boots and draws.
-SIM_PORT ?= 8000
-sim:
-	@test -f build/llvm/ali_m3510c_fw.bin || ./tools/build_llvm.sh
-	python3 sim/serve.py $(SIM_PORT)
-
-sim-check:
-	@test -f build/llvm/ali_m3510c_fw.bin || ./tools/build_llvm.sh
-	node sim/run.mjs --quiet --keys "" --expect-led "----" --png build/sim-empty.png
-	node sim/run.mjs --quiet --keys 09 --expect-led "MENU" --png build/sim-screen.png
-	node sim/run.mjs --quiet --keys 09,19,40,44,45,45 --expect-led "----" --png build/sim-install.png
-	@echo "sim-check: boot, no-channel LED, MENU overlay, sub-menu + EXIT back to TV all passed"
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)

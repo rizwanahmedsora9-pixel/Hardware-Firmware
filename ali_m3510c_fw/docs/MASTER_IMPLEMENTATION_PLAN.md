@@ -21,7 +21,7 @@ This document uses the repository's evidence labels (see [`AGENTS.md` §5](../..
 
 - **[verified — repository]** The current `ali_m3510c_fw/` target is freestanding C99 with a MIPS little-endian cross-build configuration (`-EL -march=24kec`, soft-float, no hosted libc), a linker origin at `0x80000200`, and a cooperative scheduler. See [`Makefile`](../Makefile), [`linker.ld`](../linker.ld), and [`os/osal.c`](../os/osal.c). These are project assumptions/configuration, not a measurement of the user's die.
 - **[verified — rerun during the scope-correction pass on 2026-12-05]** `make check` and `make test` passed: all source checks and all ten host suites passed. These cover software/protocol behavior with mocks; they do not validate MMIO.
-- **[verified — attempted during the planning pass on 2026-12-05]** `make llvm` could not run because this sandbox has no LLVM/zig cross toolchain (`No LLVM toolchain found`). Consequently no new target ELF or visual simulator run was produced in that planning pass. The historical build and simulator results are documented in [`BUILD.md`](BUILD.md) and [`SIMULATOR.md`](SIMULATOR.md), but must not be represented as a fresh hardware result.
+- **[verified — attempted during the planning pass on 2026-12-05]** `make llvm` could not run because this sandbox has no LLVM/zig cross toolchain (`No LLVM toolchain found`). Consequently no new target ELF or visual simulator run was produced in that planning pass. The historical build and simulator results are documented in [`BUILD.md`](BUILD.md) and [AliSimulator acceptance](verification/VERIFICATION-PIPELINE-2026-12-05.md), but must not be represented as a fresh hardware result.
 - **[verified — repository]** [`BRINGUP.md`](BRINGUP.md) states that register-level operation has not been confirmed on a receiver and explicitly lists conflicts in the flash-controller mapping and flash partition layout. The code's timeouts and host tests do not retire those unknowns.
 - **[verified — public documentation]** ALi's public M3510C product page gives a high-level feature description (HD DVB-S2, 2D graphics, DDR3, HDMI, USB, multi-format video decode), not the complete CPU/core register manual required to write a verified HAL [ALi product page](https://www.alitech.com/index.php/en/products/set-top-box/satellite/m3510c), read 2026-12-05.
 
@@ -69,11 +69,11 @@ This is the honest map that can be supported now. Addresses in the “project us
 | GPIO and pin mux | Public ALi PDK headers expose generic GPIO groups/ports; exact M3510C mux registers and board pin map are UNKNOWN. | **[verified — public PDK lead only]** `ali_gpio.h` in the public mirror describes a family API; the header is not proof for this target die. Current project has a single speculative IR GPIO fallback at `0xB802E004`, bit 7. | Trace board nets; read the exact SoC's pinmux table; test one pin at a time with current limiting/appropriate level translation and scope. Do not sweep mux values. |
 | Interrupt controller / vectors | MIPS CP0 status save/restore exists; a target SoC interrupt-controller map and peripheral IRQ routing are UNKNOWN. | **[verified — repository]** `hal_irq_save()` only clears CP0 IE; `boot/crt0.S` does not install a complete target-specific interrupt subsystem. Public `ali_interrupt.h` is an ALi-family lead, not an M3510 proof. | Recover exact CPU exception behavior and SoC IRQ controller mapping from the matching SDK/loader; implement vectors, acknowledge/EOI, priority/masking, and spurious IRQ accounting only after an isolated interrupt source is identified. |
 | Tuner/demod, TS demux, A/V and OSD MMIO | Project candidate bases: demod `0xB8003000`, demux `0xB8004000`, OSD control `0xB8005000`, A/V `0xB8006000`; framebuffer candidates `0x81C00000` cached / `0xA1C00000` uncached. | **[speculative — project specification]** These are explicitly marked unverified in [`hal_tuner.h`](../drivers/hal_tuner.h), [`hal_demux.h`](../drivers/hal_demux.h), [`hal_av_dec.h`](../drivers/hal_av_dec.h), [`hal_osd.h`](../drivers/hal_osd.h), and `BRINGUP.md` §2. | Match each register access to exact documentation or stock firmware traces; start with read-only status, then a single reversible control action. Validate with a known RF/TS source and HDMI/CVBS capture. |
-| CH455 / IR MMIO bridge | Project candidates CH455 mailbox `0xB8070004`, IR FIFO/status `0xB8080004/0xB8080008`; optional NEC GPIO fallback `0xB802E004`, bit 7. | **[verified — code/simulator only; silicon UNKNOWN]** CH455 command protocol is implemented from the cited controller document, but the SoC-to-panel bus bridge and digit wiring are unknown. Five IR key codes are marked as specification-verified in code; other handset codes are hypotheses. See [`driver_ch455.c`](../drivers/driver_ch455.c), [`driver_ir.c`](../drivers/driver_ir.c), `BRINGUP.md` §2/7. | Logic-analyze the panel bus, capture raw IR frames for every physical key and repeat, and verify FIFO pop semantics. Maintain raw capture logs and tag unmeasured keys as unknown. |
+| CH455 / IR MMIO bridge | Project candidates CH455 mailbox `0xB8070004`, IR FIFO/status `0xB8080004/0xB8080008`; optional NEC GPIO fallback `0xB802E004`, bit 7. | **[verified — code only; silicon UNKNOWN]** CH455 command protocol is implemented from the cited controller document, but the SoC-to-panel bus bridge and digit wiring are unknown. Five IR key codes are marked as specification-verified in code; other handset codes are hypotheses. See [`driver_ch455.c`](../drivers/driver_ch455.c), [`driver_ir.c`](../drivers/driver_ir.c), `BRINGUP.md` §2/7. | Logic-analyze the panel bus, capture raw IR frames for every physical key and repeat, and verify FIFO pop semantics. Maintain raw capture logs and tag unmeasured keys as unknown. |
 
 ### Register truth rule for production
 
-Every MMIO entry must have a ledger row with: exact SoC ID/revision and board profile; address and access width; register name; reset/readback behavior; bitfield source; side effects; source URL/file plus revision/page or stock trace; test fixture; hardware test result; and failure mode. A register with no verified semantics stays behind a disabled feature flag. The simulator must fail loudly or count an unmodeled address; it must not make an unknown register look correct by returning a convenient constant.
+Every MMIO entry must have a ledger row with: exact SoC ID/revision and board profile; address and access width; register name; reset/readback behavior; bitfield source; side effects; source URL/file plus revision/page or stock trace; test fixture; hardware test result; and failure mode. A register with no verified semantics stays behind a disabled feature flag. An emulator result cannot validate an unknown register on physical hardware.
 
 ## 4. Target architecture
 
@@ -89,7 +89,6 @@ drivers/                     flash, I2C/SPI, tuner/demod, TS/demux, A/V, OSD, pa
 core/                        fixed-width types, CRC, PSI/SI parsers, DB schema, pure algorithms
 services/                    frontend orchestration, channel/EPG, PVR, OTA, network, input policy
 ui/                           OSD renderer, menu model, localization, screen state machines
-sim/m3510c/                   MIPS CPU model + explicit peripherals for the selected profile
 tests/                        host unit tests, property/fuzz tests, M3510C image checks and HIL scripts
 ```
 
@@ -189,7 +188,7 @@ The current IRQ save/restore helpers alter MIPS CP0 IE only; there is no verifie
 
 | Peripheral | Current tree status | Plan |
 |---|---|---|
-| Front panel: CH455 | CH455 command/data and segment rendering code exists; simulator models the mailbox. The SoC-to-panel bridge, physical bus, ACK behavior and digit order remain unverified. | Keep a generic `panel_display` API and one transport per board. Prove CH455 wiring; add FD628/TM1650 only if actually fitted and use their own datasheets. Add key-matrix debounce and a no-panel degraded boot path. |
+| Front panel: CH455 | CH455 command/data and segment rendering code exists; host tests check the mailbox writes. The SoC-to-panel bridge, physical bus, ACK behavior and digit order remain unverified. | Keep a generic `panel_display` API and one transport per board. Prove CH455 wiring; add FD628/TM1650 only if actually fitted and use their own datasheets. Add key-matrix debounce and a no-panel degraded boot path. |
 | IR remote | NEC decoder and a speculative GPIO fallback exist. Five key codes are explicitly called verified in the current code; remaining mapping values are starting hypotheses. No RC5 implementation is present. | Capture every key on the target receiver; record protocol/address/command/repeat behavior. Implement protocol-neutral `ir_event` plus verified NEC/RC5 decoders only as required by the fitted demodulator. Test noisy, held, repeated and malformed frames. |
 | SPI NOR partitions | Project constants describe one proposed 4 MiB layout. H27 analysis found a different NCRC block arrangement. | Freeze partition layout per board after a full read and stock update-path analysis. Keep a read-only `.abs`/NCRC parser separate from the flash writer. Add versioned DB migration and power-loss-safe transactional writes. No cross-board offsets. |
 | USB mass storage | Backup/restore and OTA logic use an I/O callback interface; no target USB host controller, BOT/SCSI, partition reader, or FAT filesystem is bound. | Identify host controller and PHY; implement reset/enumeration, descriptors, bulk-only transport/SCSI, block I/O, partition probing and a small licensed FAT implementation or an approved alternative. Add unplug/reset/short-read/retry handling. Only then bind the existing file API. |
@@ -323,26 +322,18 @@ Do not serialize compiler enums, pointers, bitfields or native `long`. Use expli
 
 ### 10.1 Existing assets
 
-- **[verified — repository]** `sim/` is an instruction-level MIPS interpreter with a small model for RAM, selected MMIO, OSD, UART, SPI NOR, IR and CH455. [`SIMULATOR.md`](SIMULATOR.md) explicitly says tuner/demux/AV/network/USB are not fully modelled and that the machine model mirrors project assumptions.
-- **[verified — repository]** `make preview` renders the actual OSD drawing code into host image files; `make sim-check` scripts boot/menu/exit and checks OSD/LED assertions when a target image is available.
+- **[verified — repository]** `make preview` renders the OSD drawing code into host image files; host OSD and menu tests cover CH455 segment words and UI state changes.
+- **[verified — AliSimulator acceptance]** `make alisim` exercises strict-CRC boot of the packed image, NEC key input and display capture. See the [dated acceptance report](verification/VERIFICATION-PIPELINE-2026-12-05.md) for peripheral warnings and hardware limits.
 - **[verified — scope-correction pass, 2026-12-05]** `make check` and `make test` passed; all ten host suites passed. These tests do not exercise MMIO. No target build or simulator run was attempted in this pass; the planning-pass `make llvm` attempt found no LLVM/zig cross-toolchain.
 
-### 10.2 Simulator roadmap
-
-1. Add explicit peripheral models with both success and failure modes: demod lock/no-lock, TS FIFO overrun, flash WIP/busy/protection, USB insert/remove/short read, Wi-Fi disconnect/DHCP timeout, decoder freeze, and panel bus NACK. Unknown MMIO must fail loudly.
-2. Keep model values separate from target code constants and mark each as assumed/verified. Tests must be able to falsify the firmware's expected sequence (for example, wrong WREN, wrong erase address, a stuck-ready bit).
-3. Build a deterministic fixture DB and known TS captures that contain PAT/PMT/SDT/EIT, scrambled/FTA, TV/radio and malformed packets. Do not use a real user's channel database.
-4. Extend `sim/run.mjs` scenarios to visit every screen and action in §7: installation, TP edit, each channel action, settings, USB error/success, network offline/online, media browser, PVR state and OTA validation. Save a screenshot after every transition and record the key sequence.
-5. Keep the simulator and all target scenarios scoped to the selected M3510C/MIPS profile. Validate modeled CPU and peripheral behaviors against the target evidence ledger.
-
-### 10.3 Visual/HIL acceptance matrix
+### 10.2 Visual/HIL acceptance matrix
 
 | Layer | Test method | Evidence to retain |
 |---|---|---|
 | OSD primitives | Host tests for clipping, colors/alpha, text bounds, font fallback, scaled text, panel geometry, progress and dialogs. | Unit-test output + golden PNGs generated from the real renderer. |
 | Menu behavior | Script five verified keys (MENU/UP/DOWN/OK/EXIT); test stack/back/cancel/default-NO/long labels and every requested feature. | Scenario YAML/JSON, key log, screenshot per screen, automated pixel diff with a documented tolerance. |
 | OSD-over-video | Simulator background is not a decoder test; use captured HDMI/CVBS output over known moving video/color bars. | Lossless frame capture for each output mode; note aspect, safe area, OSD opacity, clipping, flicker and color. |
-| Front panel / remote | Target bench: capture CH455 bus and raw NEC/RC5 waveforms; compare physical display/key results to simulator. | Analyzer traces, raw IR captures, board profile, pass/fail per physical key and segment. |
+| Front panel / remote | Target bench: capture CH455 bus and raw NEC/RC5 waveforms; compare physical display/key results to the host CH455 tests and AliSimulator NEC key log. | Analyzer traces, raw IR captures, board profile, pass/fail per physical key and segment. |
 | DVB-S/S2 receive | Known test carrier or authorized satellite setup; compare lock, SNR/BER, PAT/PMT and channel list with an independent receiver/analyzer. | Frontend register log, RF setup, TS capture, parsed service list, scan duration and cancellation test. |
 | Flash/update | Read-only image compare, then sacrificial-board erase/program/readback and controlled power-cut tests. | Before/after hashes and block maps, power-cut point, boot/recovery outcome. Never retain private key blocks in Git. |
 | USB/PVR | Multiple known USB mass-storage devices, large file, full disk, unplug/reinsert, DB backup/restore, recording/playback/time-shift. | USB logs, filesystem errors, TS continuity, recording length/seek results, recovery screenshots. |
@@ -381,7 +372,7 @@ A release can be called **complete for one named receiver profile** only when al
 2. **Public ALi M3801 SDK example**, README / `M3801.md` / `sdk/include/regs.h`; inspected 2026-12-05: <https://github.com/michal4132/ali_sdk>. Scope: public MIPS bring-up lead, not an M3510C manual.
 3. **Public ALi PDK mirror**, `ali_soc.h`, `ali_gpio.h`, `ali_interrupt.h`, watchdog headers; inspected 2026-12-05: <https://github.com/erwinbsbqq/PDK_GoDroid>. Scope/license/applicability must be checked before reuse.
 4. **H27 device dossier and SoC map**, repository-local static-analysis record: [`dossier.md`](../../docs/research/super-golden-lazer-h27/dossier.md) and [`soc-and-memory-map.md`](../../docs/research/super-golden-lazer-h27/soc-and-memory-map.md), dated 2026-12-04.
-5. **Current firmware evidence and limitations:** [`BRINGUP.md`](BRINGUP.md), [`BUILD.md`](BUILD.md), [`SIMULATOR.md`](SIMULATOR.md), plus the cited headers/source under `drivers/`, `app/`, `os/`, and `sim/`.
+5. **Current firmware evidence and limitations:** [`BRINGUP.md`](BRINGUP.md), [`BUILD.md`](BUILD.md), [AliSimulator acceptance](verification/VERIFICATION-PIPELINE-2026-12-05.md), plus the cited headers/source under `drivers/`, `app/`, and `os/`.
 
 ---
 

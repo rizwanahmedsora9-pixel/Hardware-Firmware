@@ -146,10 +146,9 @@ uint32_t hal_millis(void)
 
     /* Then keep the remainder. Truncating each interval to whole milliseconds was
      * a real boot hang: hal_delay_ms() polls this function every few dozen counts,
-     * every poll produced 0 ms, and the timeout never expired. Found by running
-     * the image in sim/ — it stopped inside the first hal_delay_ms(10) at
-     * tuner_init(). s_frac < COUNT_PER_MS and delta < COUNT_PER_MS here, so the
-     * sum fits and cannot wrap; no 64-bit arithmetic on the delay path. */
+     * every poll produced 0 ms, and the timeout never expired. Here, s_frac and
+     * delta are each less than COUNT_PER_MS, so the sum fits and cannot wrap;
+     * no 64-bit arithmetic on the delay path. */
     uint32_t acc = s_frac + delta;
     if (acc >= COUNT_PER_MS) {
         s_millis++;

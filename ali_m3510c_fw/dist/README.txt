@@ -3,8 +3,8 @@ ALi C3503 / M3510C, MIPS32r2, 4 MiB SPI-NOR
 
 Files -- pick by the loader you have
   ali_m3510c_fw.bin           154,446 bytes, raw maincode, NO header. Load at
-                              0x80000200 and run. This is what our simulator
-                              and the AliSimulator harness boot; it is NOT an
+                              0x80000200 and run. The AliSimulator harness
+                              can boot this directly; it is NOT an
                               upgrade package and a vendor loader will reject it.
   FIRMWARE.BIN                154,482 bytes. The same payload wrapped in the
                               36-byte ALIFW01 header (magic, version, length,
@@ -23,7 +23,7 @@ Which file do I need?
   A vendor loader or the receiver's own upgrade screen wants a header; the raw
   payload has none.
 
-    our tools and simulators     -> ali_m3510c_fw.bin   (raw, no header)
+    AliSimulator and our tools     -> ali_m3510c_fw.bin   (raw, no header)
     a loader that inspects files -> FIRMWARE.BIN        (ALIFW01, 36-byte header)
     a real ALi receiver          -> neither. It wants its own packed image, and
                                     that is not published here: docs/BRINGUP.md §3
