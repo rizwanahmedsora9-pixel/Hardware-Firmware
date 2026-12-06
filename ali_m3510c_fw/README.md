@@ -134,6 +134,28 @@ Rendered from the real drawing code on a PC (`make preview`), not mock-ups:
 | ![menu](docs/images/osd-menu.png) | ![banner](docs/images/osd-banner.png) |
 | Main menu, generated 8×16 font | Channel banner with lock, SNR and EPG |
 
+Earlier aspect-preserving capture of the widened menu (kept as a record of the
+first fit implementation):
+
+![AliSimulator menu, aspect-preserving fit](docs/images/alisim-menu-autofit-2026-12-06.png)
+
+The current TV preview stretches **every** 720x576 frame across the full
+1280x720 canvas, not only the Main Menu. These headless captures show two
+separate firmware screens using the same global scaling path:
+
+| Main Menu | Setup Channel |
+|---|---|
+| ![Main Menu stretched to preview](docs/images/alisim-menu-full-stretch-2026-12-06.png) | ![Setup Channel stretched to preview](docs/images/alisim-setup-full-stretch-2026-12-06.png) |
+
+Boot splash and no-signal state were checked through the same scaling path:
+
+| Booting | No Signal / No Program Found |
+|---|---|
+| ![Boot splash stretched to preview](docs/images/alisim-booting-full-stretch-2026-12-06.png) | ![No-signal page stretched to preview](docs/images/alisim-no-signal-full-stretch-2026-12-06.png) |
+
+The no-signal notification remains a centred card on a black live-TV background;
+its whole PAL raster is stretched, but the card itself is not a full-screen panel.
+
 ## Design notes worth knowing
 
 * **Two CRCs, on purpose.** The database uses IEEE 802.3 CRC32 (zlib-compatible,

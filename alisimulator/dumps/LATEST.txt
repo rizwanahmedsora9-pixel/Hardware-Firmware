@@ -1,1 +1,1 @@
-firmware_0001.abs
+firmware_0002.abs

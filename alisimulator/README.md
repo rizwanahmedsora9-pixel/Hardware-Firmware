@@ -103,7 +103,12 @@ make -C ali_m3510c_fw alisim-gui    # sync and launch run_tv.py
 * Inside `tv_gui.py`, keep **`JSON: Auto`** and **`IR: Auto`**. All sidecars
   in `dumps/` (including standalone profiles `ali_m3510c_fw.abs.json` and
   `repacked.abs.json`) are also selectable directly from the **`JSON:`**
-  dropdown.
+  dropdown. Remote keys clicked during boot are held until the sidecar's
+  firmware-ready marker is seen, rather than being silently consumed too early.
+  The custom PAL 720x576 profile stretches every captured frame—boot, live
+  display, menus, dialogs and saved screenshots—to fill the 1280x720 preview,
+  not just the Main Menu. This intentionally maps the 4:3 raster to 16:9; set
+  `simulator.previewStretch` to `false` to preserve aspect with side bars.
 
 ---
 
@@ -111,7 +116,7 @@ make -C ali_m3510c_fw alisim-gui    # sync and launch run_tv.py
 
 Extracted from `vendor/AliSimulator_Repacked_Remote_App_Source.zip` (omitting
 1,755 historical regression files under upstream `tests/`; the vendor ZIP itself
-is kept untouched). Only **3 minimal patches** were applied to `src/`:
+is kept untouched). Only **4 source files** are patched in `src/`:
 
 1. **`src/dump_catalog.py`**
    - Skip dotfiles (such as `.managed_sidecars.json`) when walking `dumps/`.
@@ -122,11 +127,19 @@ is kept untouched). Only **3 minimal patches** were applied to `src/`:
      `dumps/` so auto-match and historical profiles appear in the `JSON:` dropdown.
 2. **`src/tv_gui.py`**
    - Added Caps Lock (`keysym.lower()`) fallback in `on_key()` so keyboard
-     shortcuts keep working with Caps Lock enabled.
+     shortcuts keep working with Caps Lock enabled, and mapped Tk's dedicated
+     `Menu` keysym to the MENU action.
+   - Queues remote input until the matching sidecar's firmware-ready marker
+     appears, so a click during the boot screen is not consumed before the IR
+     driver is initialized.
    - Changed default no-arg image in `main()` from `"dump_maciej.bin"` to
      `dump_catalog.default_dump("dump_maciej.bin")`.
 3. **`src/gui_simulator.py`** (CRLF line endings preserved)
    - Changed default no-arg image in `main()` from `"dump.bin"` to
      `dump_catalog.default_dump("dump.bin")`.
+4. **`src/gma_capture.py`**
+   - Added `fit_to_canvas()` to scale a sidecar-declared native display raster
+     into the TV preview, either preserving display aspect or stretching across
+     the entire canvas when the profile requests it.
 
 Optional C++ speedup backend sources are in `cpp/` — see [`UPSTREAM_README.md`](UPSTREAM_README.md).

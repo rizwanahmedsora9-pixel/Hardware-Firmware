@@ -36,9 +36,12 @@ Top toolbar:
   * C3503 GMA: the C3503 family model preserves layer 0's enable bit. This
     family-scoped simulator policy is end-to-end tested on the HW102/C3503C
     build; other C3503 firmware has only best-effort IR coding.
+  * Screen auto-stretch: every sidecar-declared 720x576 frame (boot, channel
+    display, menus, dialogs and saved captures) is resized across the full TV
+    preview. `previewStretch` can be disabled to preserve aspect and use bars.
 
-Keyboard: arrows, Enter = OK, Esc / Backspace = EXIT, M = MENU, I = INFO,
-0-9, PgUp / PgDn = CH+ / CH-, +/- = VOL, F1-F4 = red / green / yellow / blue.
+Keyboard: arrows, Enter = OK, Esc / Backspace = EXIT, Menu key or M = MENU,
+I = INFO, 0-9, PgUp / PgDn = CH+ / CH-, +/- = VOL, F1-F4 = red / green / yellow / blue.
 
 F5 (or the button under the remote) swaps the screen for the UART console:
 everything the firmware printed, and a line typed there is sent to its UART
@@ -87,6 +90,7 @@ import numpy as np
 
 import chips
 import dump_catalog
+import gma_capture
 import hw102_workaround
 import ir_remote
 from front_panel import SEG_POLYS, make_panel
@@ -136,7 +140,7 @@ ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _CTRL_TRANS = str.maketrans({i: "·" for i in range(32) if i not in (9, 10)})
 KEYMAP = {
     "Up": "UP", "Down": "DOWN", "Left": "LEFT", "Right": "RIGHT", "Return": "OK",
-    "KP_Enter": "OK", "Escape": "EXIT", "BackSpace": "EXIT", "m": "MENU", "i": "INFO",
+    "KP_Enter": "OK", "Escape": "EXIT", "BackSpace": "EXIT", "Menu": "MENU", "m": "MENU", "i": "INFO",
     "Prior": "CH+", "Next": "CH-", "plus": "VOL+", "minus": "VOL-", "KP_Add": "VOL+",
     "KP_Subtract": "VOL-", "F1": "RED", "F2": "GREEN", "F3": "YELLOW", "F4": "BLUE",
     "e": "EPG", "p": "POWER", "f": "FAV", "u": "MUTE", "a": "AUDIO", "s": "SUBTITLE",
@@ -581,6 +585,19 @@ class TvGui:
             sidecar_profile = dump_catalog.load(dump) or {}
             profile_device = sidecar_profile.get("device") or {}
             profile_simulator = sidecar_profile.get("simulator") or {}
+            remote_ready_text = profile_simulator.get("remoteReadyText")
+            native_resolution = profile_simulator.get("nativeResolution")
+            display_aspect = profile_simulator.get("displayAspect")
+            custom_firmware = "custom firmware" in str(profile_device.get("model", "")).lower()
+            preview_stretch = profile_simulator.get("previewStretch", custom_firmware)
+            if not isinstance(preview_stretch, bool):
+                preview_stretch = custom_firmware
+            if not isinstance(remote_ready_text, str) or not remote_ready_text:
+                # Backward-compatible metadata defaults for existing sidecars.
+                remote_ready_text = "[boot] init complete" if custom_firmware else None
+            if custom_firmware:
+                native_resolution = native_resolution or (720, 576)
+                display_aspect = display_aspect or (4, 3)
             if self.signal_var.get():
                 sim.set_signal(True)
                 sim.attach_mux()
@@ -621,12 +638,21 @@ class TvGui:
                                                time.time() - w0)
             if pace_delay > 0:
                 time.sleep(pace_delay)
-            while not self.keys.empty():
+            uart_tail = "".join(uart[-4000:])
+            app = app or "Application version" in uart_tail or sim.ge_ops > 0
+            remote_ready = (remote_ready_text in uart_tail) if remote_ready_text else app
+            app = app or remote_ready
+            if not remote_ready and not self.keys.empty():
+                note = f"remote input waiting for firmware ready ({self.keys.qsize()} queued)"
+            while remote_ready and not self.keys.empty():
                 key = self.keys.get()
                 try:
                     if key == "__save__":
                         path = os.path.abspath(f"tv_{time.strftime('%H%M%S')}.png")
-                        sim.capture_screen(path)
+                        rgb = sim.capture_screen()
+                        rgb = gma_capture.fit_to_canvas(
+                            rgb, native_resolution, display_aspect, stretch=preview_stretch)
+                        gma_capture.save_png(path, rgb)
                         note = f"saved {path}"
                     elif isinstance(key, tuple) and key[0] == "__uart__":
                         sim.setUartReceiveData(key[1].encode("latin-1", "replace"))
@@ -675,6 +701,8 @@ class TvGui:
                 shown_ops, shown_at = sim.ge_ops, now
                 try:
                     rgb = sim.capture_screen()
+                    rgb = gma_capture.fit_to_canvas(
+                        rgb, native_resolution, display_aspect, stretch=preview_stretch)
                     self.frame = self._to_ppm(rgb)
                 except Exception as e:
                     note = f"capture: {e}"
