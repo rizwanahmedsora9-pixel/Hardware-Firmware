@@ -462,7 +462,7 @@ def verify_archive(archive_dir: Path) -> int:
 
     if archive_dir.resolve() == DEFAULT_ARCHIVE_DIR.resolve():
         for issue in sync_alisim_sidecars.verify_all(builds_dir=archive_dir):
-            problems.append(f"alisimulator/sidecars: {issue}")
+            problems.append(f"alisimulator: {issue}")
 
     if problems:
         for p in problems:

@@ -3,9 +3,11 @@
 #
 # Resolution order:
 #   1. Explicit ALISIM_SRC environment variable (must contain simulator.py).
-#   2. Auto-extract ../vendor/AliSimulator_Repacked_Remote_App_Source.zip
+#   2. Ready-to-run in-repo ../alisimulator/src (tracked standalone bundle with
+#      pre-synced sidecars and latest built firmware in ../alisimulator/dumps/).
+#   3. Fallback: auto-extract ../vendor/AliSimulator_Repacked_Remote_App_Source.zip
 #      (override with ALISIM_ZIP) into build/.alisim/ (gitignored), cached by
-#      archive size + mtime so subsequent runs skip extraction.
+#      archive size + mtime.
 #
 # Prints the resolved src/ path on stdout; diagnostics go to stderr.
 set -euo pipefail
@@ -22,9 +24,18 @@ if [ -n "${ALISIM_SRC:-}" ]; then
   exit 1
 fi
 
+BUNDLED_SRC="$ROOT/alisimulator/src"
+if [ -f "$BUNDLED_SRC/simulator.py" ]; then
+  if [ ! -f "$ROOT/alisimulator/dumps/.managed_sidecars.json" ] && [ -f "$FW/tools/sync_alisim_sidecars.py" ]; then
+    python3 "$FW/tools/sync_alisim_sidecars.py" --quiet >&2 || true
+  fi
+  printf '%s\n' "$BUNDLED_SRC"
+  exit 0
+fi
+
 ZIP="${ALISIM_ZIP:-$ROOT/vendor/AliSimulator_Repacked_Remote_App_Source.zip}"
 if [ ! -f "$ZIP" ]; then
-  echo "error: ALISIM_SRC is not set and bundled archive was not found at $ZIP" >&2
+  echo "error: ALISIM_SRC is not set, $BUNDLED_SRC is missing, and $ZIP was not found" >&2
   exit 1
 fi
 
@@ -42,7 +53,7 @@ PY
 sync_cached_sidecars() {
   local app_root="$CACHE_DIR/AliSimulator_Repacked_Remote_App"
   if [ -f "$FW/tools/sync_alisim_sidecars.py" ] && [ -d "$app_root/dumps" ]; then
-    python3 "$FW/tools/sync_alisim_sidecars.py" --alisim-dir "$app_root" --quiet >&2 || true
+    python3 "$FW/tools/sync_alisim_sidecars.py" --alisim-dir "$app_root" --symlink-builds --quiet >&2 || true
   fi
 }
 

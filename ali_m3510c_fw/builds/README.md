@@ -29,13 +29,15 @@ builds/
     └── ...
 ```
 
-> **Using remote buttons in AliSimulator (`tv_gui.py`):** every build's
-> `firmware_NNNN.abs.json` is stored both beside the image here **and** in the
-> central sidecar folder [`../../alisimulator/sidecars/`](../../alisimulator/sidecars/INDEX.md)
-> (automatically synced into AliSimulator's `dumps/` folder via `make alisim-sync`,
-> together with reusable `ali_m3510c_fw.abs.json` and `repacked.abs.json` profiles).
-> Keep `JSON: Auto` and `IR: Auto` in `tv_gui.py` so `MENU` and remote keys work
-> even if you move or rename a `.abs` file.
+> **Running in AliSimulator (`../../alisimulator/`):** the top-level
+> [`../../alisimulator/`](../../alisimulator/README.md) folder contains the full
+> standalone AliSimulator app. On every build, a real 4 MiB copy of the **latest**
+> `firmware_NNNN.abs` (plus `LATEST.txt`) and **all** sidecars (including
+> historical `firmware_NNNN.abs.json` files and reusable `ali_m3510c_fw.abs.json`
+> / `repacked.abs.json` profiles) are placed in `../../alisimulator/dumps/` so
+> launching `run_tv.bat` / `./run_tv.sh` / `python3 run_tv.py` auto-loads the
+> newest build with working `MENU` and remote keys. All earlier builds stay here
+> in `builds/NNNN/` and still auto-match by SHA-256 if you open them directly.
 
 ## Useful commands
 

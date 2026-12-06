@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+tv_*.png
+remote_*.png
+*_diff.png
+ge_m36f_capture.png
+report/
+cpp/build/
+*.so
+*.dll
+*.dylib
