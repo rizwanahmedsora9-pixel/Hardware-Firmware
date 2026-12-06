@@ -1,16 +1,20 @@
 name: firmware
 
-# Build the firmware and verify its host-side and target image checks.
-# AliSimulator packed-dump acceptance is run separately with `make alisim`.
+# Full 6-gate firmware pipeline: host checks, 11 unit suites, MIPS32r2 LLVM
+# cross-build + static/linker verification, ELF entry points, 4 MiB NCRC .abs
+# packaging, and strict-CRC AliSimulator acceptance with remote/display capture.
 
 on:
   push:
     paths:
       - 'ali_m3510c_fw/**'
+      - 'vendor/**'
       - '.github/workflows/firmware.yml'
   pull_request:
     paths:
       - 'ali_m3510c_fw/**'
+      - 'vendor/**'
+      - '.github/workflows/firmware.yml'
   workflow_dispatch:
 
 jobs:
@@ -26,33 +30,28 @@ jobs:
         with:
           python-version: '3.11'
 
-      # No system LLVM on the runner: the ziglang wheel ships clang, LLD and
-      # objcopy in one binary, which is what tools/build_llvm.sh looks for.
-      # capstone is only needed by tools/verify_image.py (the disassembly checks).
-      - name: Install toolchain
-        run: pip install --quiet ziglang capstone
+      # Installs ziglang (bundled clang + LLD + objcopy), capstone (disassembly
+      # checks in verify_image.py), and AliSimulator's runtime dependencies
+      # (unicorn, numpy, pillow).
+      - name: Install pipeline dependencies
+        run: pip install --quiet -r requirements-pipeline.txt
 
-      - name: Host checks
-        run : make check
+      - name: Run full 6-gate pipeline (including AliSimulator)
+        run: make full
 
-      - name: Unit tests
-        run: make test
+      - name: Validate committed OTA artefact
+        run: make ota-check
 
-      - name: Cross-build for MIPS32
-        run: ./tools/build_llvm.sh
-
-      - name: Verify the image
-        run: python3 tools/verify_image.py build/llvm/ali_m3510c_fw.elf
-
-      - name: Verify NCRC repacker
-        run: python3 tools/repack_ali_abs.py --selftest
-
-      - name: Upload build outputs
+      - name: Upload build and AliSimulator outputs
         uses: actions/upload-artifact@v4
         with:
-          name: ali-m3510c-firmware-build
+          name: ali-m3510c-firmware-pipeline
           path: |
             ali_m3510c_fw/build/llvm/ali_m3510c_fw.elf
             ali_m3510c_fw/build/llvm/ali_m3510c_fw.bin
             ali_m3510c_fw/build/llvm/fw.map
+            ali_m3510c_fw/build/ali_m3510c_fw.abs
+            ali_m3510c_fw/build/ali_m3510c_fw.abs.manifest.json
+            ali_m3510c_fw/build/FIRMWARE.BIN
+            ali_m3510c_fw/build/alisim-full/
           if-no-files-found: error

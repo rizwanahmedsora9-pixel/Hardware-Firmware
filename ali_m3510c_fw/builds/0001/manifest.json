@@ -1,0 +1,60 @@
+{
+  "seq": 1,
+  "seq_str": "0001",
+  "created_utc": "2026-12-06T06:52:44Z",
+  "label": "baseline",
+  "abs_filename": "firmware_0001.abs",
+  "abs_bytes": 4194304,
+  "abs_sha256": "683a17b750450554b05e544fb6d0450cf6d79ea376e72e8de7730861dfec0c82",
+  "container": "ALi NCRC 4 MiB (simulator/research only \u2014 do not flash)",
+  "git": {
+    "branch": "arena/7411bd2f-hardware-firmware",
+    "commit": "74c06af",
+    "firmware_dirty": false
+  },
+  "repack": {
+    "size": 4194304,
+    "sha256": "683a17b750450554b05e544fb6d0450cf6d79ea376e72e8de7730861dfec0c82",
+    "maincode_offset": 139264,
+    "maincode_span": 2764800,
+    "maincode_length": 57230,
+    "compressed_bytes": 57118,
+    "uncompressed_bytes": 154874,
+    "firmware_bytes": 154862,
+    "crc32_mpeg2": "0xD6111B27",
+    "firmware_sha256": "5613cec7d0064c3e6f1dd8c4385b08167dea3807fd64db6ee027832b2bf2221c",
+    "application_sha256": "bdc0acfc0fc8747daae093d4954f3d774ea839df661248a99d8ae243b0418285",
+    "alisimulator_c3503c_marker_added": true,
+    "dump_sha256": "469a1f0be5600b3bd69962105c54774256607d3cd6268993ccbb1812e39b00f6"
+  },
+  "alisim": {
+    "recorded_utc": "2026-12-06T06:53:25Z",
+    "ok": true,
+    "stages_passed": 8,
+    "stages_total": 8,
+    "keys_summary": "6/6 keys",
+    "family": "C3503",
+    "variant": "0xC000",
+    "entry_matches_flat": true,
+    "boot_display_nonblack_px": 117638,
+    "sidecars": {
+      "display": "OK",
+      "uart": "OK",
+      "flash": "WARN",
+      "front-panel": "WARN"
+    },
+    "files": {
+      "report": "alisim-report.json",
+      "uart_log": "alisim-uart.log",
+      "screens": [
+        "screens/abs-00-boot-display.png",
+        "screens/abs-01-09-display.png",
+        "screens/abs-02-19-display.png",
+        "screens/abs-03-40-display.png",
+        "screens/abs-04-44-display.png",
+        "screens/abs-05-45-display.png",
+        "screens/abs-06-45-display.png"
+      ]
+    }
+  }
+}

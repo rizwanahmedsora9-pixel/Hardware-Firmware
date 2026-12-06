@@ -15,18 +15,20 @@ build/
 !ali_m3510c_fw/dist/ali_m3510c_fw.bin
 *.pgm
 
-# Generated screenshots (keep tracked docs & investigation evidence PNGs)
+# Generated screenshots (keep tracked docs, numbered build captures & investigation PNGs)
 *.png
 *.jpg
 *.jpeg
 !ali_m3510c_fw/docs/images/*.png
+!ali_m3510c_fw/builds/**/*.png
 !investigations/alisimulator/report5/**/*.png
 
-# Logs (keep tracked chat-log artifacts & verified investigation evidence logs)
+# Logs (keep tracked chat-log artifacts, numbered build logs & investigation logs)
 *.log
 *.out
 *.err
 !docs/chat-log/artifacts/*.log
+!ali_m3510c_fw/builds/**/*.log
 !investigations/alisimulator/report5/**/*.log
 
 # Build output directories, except committed release payloads

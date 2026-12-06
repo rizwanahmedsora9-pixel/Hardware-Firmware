@@ -1,0 +1,9 @@
+# Python dependencies for the full 6-gate firmware pipeline (`make full`):
+#   ziglang                  LLVM clang, ld.lld, and llvm-objcopy (MIPS32r2 cross-build)
+#   capstone                 MIPS32 disassembly checks in tools/verify_image.py
+#   unicorn, numpy, pillow   declared runtime dependencies of bundled AliSimulator
+ziglang
+capstone
+unicorn
+numpy
+pillow

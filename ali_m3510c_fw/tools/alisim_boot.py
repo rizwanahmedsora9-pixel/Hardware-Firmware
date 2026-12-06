@@ -22,7 +22,11 @@ import time
 
 import numpy as np
 
-sys.path.insert(0, os.environ.get("ALISIM_SRC", "AliSimulator_Repacked_Remote_App/src"))
+_fw_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_cached_src = os.path.join(_fw_root, "build", ".alisim",
+                           "AliSimulator_Repacked_Remote_App", "src")
+_default_src = _cached_src if os.path.isfile(os.path.join(_cached_src, "simulator.py")) else "AliSimulator_Repacked_Remote_App/src"
+sys.path.insert(0, os.environ.get("ALISIM_SRC") or _default_src)
 from simulator import AliMipsSimulator
 from uc_const import UC_MIPS_REG_PC, UC_MIPS_REG_RA
 

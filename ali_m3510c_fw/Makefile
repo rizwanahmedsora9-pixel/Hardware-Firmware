@@ -43,6 +43,7 @@ HOST_C  := -std=c99 -O1 -g -Wall -Wextra -Werror -I. -Ios -Idrivers -Iapp -Inet
 
 SRCS := main.c $(wildcard os/*.c drivers/*.c app/*.c net/*.c)
 ASMS := boot/crt0.S
+HDRS := $(wildcard os/*.h drivers/*.h app/*.h net/*.h)
 OBJS := $(patsubst %.c,$(BUILD)/%.o,$(SRCS)) $(patsubst %.S,$(BUILD)/%.o,$(ASMS))
 
 # Sources every hosted test links against (no display, no tuner, no net glue).
@@ -55,7 +56,7 @@ HOST_TESTS := db demux ir si int64 libc usb sat2ip osd menu flash_bounds
 # Full UI stack (everything except main.c) for graphics + menu engine host tests.
 UI_SRCS := $(filter-out main.c,$(SRCS))
 
-.PHONY: all llvm llvm-4mb verify abs alisim full flash ota ota-llvm ota-check check test linker-check preview font flags clean
+.PHONY: all llvm llvm-4mb verify abs alisim full builds-verify flash ota ota-llvm ota-check check test linker-check preview font flags clean
 
 all: $(TARGET).bin
 
@@ -65,10 +66,16 @@ all: $(TARGET).bin
 llvm:
 	./tools/build_llvm.sh
 
+$(BUILD)/llvm/ali_m3510c_fw.bin: $(SRCS) $(ASMS) $(HDRS) linker.ld tools/build_llvm.sh
+	./tools/build_llvm.sh
+
+$(BUILD)/llvm/ali_m3510c_fw.elf: $(BUILD)/llvm/ali_m3510c_fw.bin
+	@test -f $@ || ./tools/build_llvm.sh
+
 llvm-4mb:
 	./tools/build_llvm.sh --4mb
 
-verify:
+verify: $(BUILD)/llvm/ali_m3510c_fw.elf
 	python3 tools/verify_image.py build/llvm/ali_m3510c_fw.elf
 
 # --- packaged 4 MiB image and the vendor emulator -----------------------------
@@ -76,27 +83,46 @@ verify:
 # chunks and layout, with OUR maincode recompressed into its allocation. It is
 # the artefact AliSimulator's boot ROM/bootloader can boot natively.
 ABS_DUMP ?= ../vendor/dump202611220912.abs
+ARCHIVE  ?= 1
+LABEL    ?=
 
-abs: build/llvm/ali_m3510c_fw.bin
+abs: $(BUILD)/llvm/ali_m3510c_fw.bin
 	@test -f $(ABS_DUMP) || { echo "error: no dump at $(ABS_DUMP) (set ABS_DUMP=...)"; exit 1; }
 	python3 tools/repack_ali_abs.py --dump $(ABS_DUMP) \
 	  --firmware build/llvm/ali_m3510c_fw.bin \
 	  --output build/ali_m3510c_fw.abs \
 	  --manifest build/ali_m3510c_fw.abs.manifest.json
+	@if [ "$(ARCHIVE)" = "1" ]; then \
+	  python3 tools/archive_build.py --abs build/ali_m3510c_fw.abs \
+	    --manifest build/ali_m3510c_fw.abs.manifest.json \
+	    --label "$(LABEL)"; \
+	fi
 
 # Boots the packed .abs through the emulator's own boot path (maincode CRC
 # enforced), sends a NEC remote script through the modelled M6303, captures the
-# display engine's output, and reports the sidecars. Requires ALISIM_SRC and the
-# bundle's declared Python deps (unicorn, numpy, pillow).
+# display engine's output, and reports the sidecars. Auto-extracts the bundled
+# vendor AliSimulator ZIP into build/.alisim/ when ALISIM_SRC is unset.
+# Pass KEYS=09,19,44 to override the NEC scancode script, LABEL="..." to tag
+# the archived build in builds/NNNN/, or ARCHIVE=0 to skip archiving.
 alisim: abs
-	@test -n "$$ALISIM_SRC" || { echo "error: set ALISIM_SRC=<bundle>/src"; exit 1; }
-	python3 tools/alisim_full_check.py --abs build/ali_m3510c_fw.abs \
-	  --flat build/llvm/ali_m3510c_fw.bin --elf build/llvm/ali_m3510c_fw.elf \
-	  --out build/alisim-full
+	@src="$$(./tools/resolve_alisim.sh)" || exit 1; \
+	  rc=0; \
+	  ALISIM_SRC="$$src" python3 tools/alisim_full_check.py --abs build/ali_m3510c_fw.abs \
+	    --flat build/llvm/ali_m3510c_fw.bin --elf build/llvm/ali_m3510c_fw.elf \
+	    --out build/alisim-full $(if $(KEYS),--keys $(KEYS),) || rc=$$?; \
+	  if [ "$(ARCHIVE)" = "1" ] && [ -f build/alisim-full/report.json ]; then \
+	    python3 tools/archive_build.py --attach-alisim build/alisim-full \
+	      --abs build/ali_m3510c_fw.abs || true; \
+	  fi; \
+	  exit $$rc
 
 # Everything, in gate order, with a summary table.
 full:
-	./tools/full_pipeline.sh
+	ARCHIVE="$(ARCHIVE)" LABEL="$(LABEL)" ./tools/full_pipeline.sh
+
+# Verify every archived numbered 4 MiB build under builds/.
+builds-verify:
+	python3 tools/archive_build.py --verify
 
 $(BUILD)/%.o: %.c
 	@mkdir -p $(dir $@)
@@ -156,8 +182,14 @@ check:
 	  main.c os drivers app net boot 2>/dev/null | grep -v '^os/osal.c:' || true); \
 	  if [ -n "$$bad" ]; then echo "error: hosted libc header in freestanding code:"; echo "$$bad"; exit 1; fi; \
 	  echo "check: no libc headers in target sources"
-	@python3 -m py_compile tools/pack_fw.py tools/gen_font.py && echo "check: tools compile"
+	@python3 -m py_compile tools/pack_fw.py tools/repack_ali_abs.py tools/archive_build.py \
+	  tools/verify_image.py tools/gen_font.py tools/symbols.py tools/alisim_boot.py \
+	  tools/alisim_full_check.py tests/test_linker_guards.py && echo "check: python tools compile"
+	@bash -n tools/build_llvm.sh tools/full_pipeline.sh tools/resolve_alisim.sh && \
+	  sh -n tools/setup_toolchain.sh && echo "check: shell scripts valid"
 	@python3 tools/pack_fw.py --selftest
+	@python3 tools/repack_ali_abs.py --selftest
+	@python3 tools/archive_build.py --selftest
 
 test: $(addprefix $(BUILD)/test_,$(HOST_TESTS))
 	@for t in $(HOST_TESTS); do echo "== $$t"; $(BUILD)/test_$$t || exit 1; done

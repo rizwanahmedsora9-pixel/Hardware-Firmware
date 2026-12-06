@@ -31,16 +31,19 @@ sha256sum vendor/dump202611220912.abs vendor/AliSimulator_Repacked_Remote_App_So
 ## Usage with the firmware pipeline
 
 `ali_m3510c_fw/Makefile` (`ABS_DUMP`) and `ali_m3510c_fw/tools/full_pipeline.sh` (`DUMP`)
-default to `vendor/dump202611220912.abs` automatically:
+default to `vendor/dump202611220912.abs`, and `tools/resolve_alisim.sh` automatically
+extracts `vendor/AliSimulator_Repacked_Remote_App_Source.zip` into the gitignored cache
+`ali_m3510c_fw/build/.alisim/` when `ALISIM_SRC` is unset:
 
 ```bash
-# Unpack AliSimulator to a temporary folder outside the repo
-mkdir -p /tmp/ali-sim
-unzip -q -o vendor/AliSimulator_Repacked_Remote_App_Source.zip -d /tmp/ali-sim
+# Install pipeline Python dependencies once
+pip install -r ali_m3510c_fw/requirements-pipeline.txt
 
-# Run the full 7-gate firmware pipeline
-export ALISIM_SRC=/tmp/ali-sim/AliSimulator_Repacked_Remote_App/src
+# Run the full 6-gate firmware pipeline (auto-unpacks AliSimulator)
 make -C ali_m3510c_fw full
+
+# Or point explicitly to an external checkout/extraction
+ALISIM_SRC=/tmp/ali-sim/AliSimulator_Repacked_Remote_App/src make -C ali_m3510c_fw full
 ```
 
 To inspect the vendor dump's NCRC structure without modifying it:

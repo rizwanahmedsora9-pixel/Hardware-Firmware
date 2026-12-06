@@ -78,12 +78,16 @@ Full SHA-256 hashes are recorded in [`vendor/README.md`](vendor/README.md) and
 ### Firmware checks, tests, and simulator
 
 ```bash
-make -C ali_m3510c_fw check          # host gcc -Wall -Wextra -Werror + freestanding header check
+pip install -r ali_m3510c_fw/requirements-pipeline.txt  # once: LLVM/zig, capstone, AliSimulator deps
+make -C ali_m3510c_fw check          # host gcc -Wall -Wextra -Werror + freestanding header & tool checks
 make -C ali_m3510c_fw test           # run all 11 host unit suites
 make -C ali_m3510c_fw ota-check      # validate dist/FIRMWARE.BIN via ota_check()/ota_apply()
 make -C ali_m3510c_fw llvm           # cross-build MIPS32r2 ELF/BIN (needs clang/lld or zig cc)
 make -C ali_m3510c_fw verify         # static check of ELF entry, layout, codegen, flash fit
-make -C ali_m3510c_fw full           # 6-gate pipeline (needs ALISIM_SRC for AliSimulator)
+make -C ali_m3510c_fw linker-check   # exercise linker script ASSERT guards via zig cc
+make -C ali_m3510c_fw alisim         # fast C-edit loop: rebuild -> repack & archive 4 MiB .abs -> AliSimulator
+make -C ali_m3510c_fw full           # 6-gate pipeline (auto-unpacks AliSimulator, archives builds/NNNN/)
+make -C ali_m3510c_fw builds-verify  # verify SHA-256 of all numbered 4 MiB builds in builds/
 ```
 
 ### Investigation archive verification & reassembly

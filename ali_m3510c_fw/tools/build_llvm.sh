@@ -156,10 +156,10 @@ print(f"  sections in image: {total} bytes")
 PY
 
 SIZE=$(stat -c %s "$BUILD/ali_m3510c_fw.bin")
-printf 'image     : %s bytes (%s of 3568 KiB partition used)\n' "$SIZE" \
-  "$(awk -v s="$SIZE" 'BEGIN{printf "%.1f%%", s*100/3653632}')"
+printf 'image     : %s bytes (%s of 3584 KiB partition used)\n' "$SIZE" \
+  "$(awk -v s="$SIZE" 'BEGIN{printf "%.1f%%", s*100/3670016}')"
 
-if [ "$SIZE" -gt 3653632 ]; then
+if [ "$SIZE" -gt 3670016 ]; then
   echo "error: image exceeds the maincode partition (0x20000-0x39FFFF)" >&2
   exit 1
 fi
