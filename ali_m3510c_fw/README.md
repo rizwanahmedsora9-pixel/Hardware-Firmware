@@ -33,18 +33,31 @@ the Phase 4 audit log). Details and the five defects the LLVM toolchain exposed:
 ## One command, six gates
 
 ```sh
-export ALISIM_SRC=/path/to/AliSimulator_Repacked_Remote_App/src
-make full          # or ./tools/full_pipeline.sh (defaults to ../vendor/dump202611220912.abs)
+pip install -r requirements-pipeline.txt   # once: ziglang, capstone, unicorn, numpy, pillow
+make full          # or ./tools/full_pipeline.sh (auto-unpacks vendor AliSimulator ZIP)
+make full LABEL="baseline"                 # tag the numbered build saved in builds/NNNN/
+make alisim        # fast edit-C loop: rebuild if changed, repack 4 MiB .abs, run AliSimulator
+make alisim KEYS=09,19,44                  # override the hex NEC remote key script
+make builds-verify                         # verify SHA-256 of every archived 4 MiB build
 ```
+
+Every `make full`, `make alisim`, or `make abs` automatically archives the new
+4 MiB NCRC `.abs` (plus SHA-256, `manifest.json`, and AliSimulator report/UART/display
+PNGs) in its own sequential folder under [`builds/`](builds/README.md) (`0001/firmware_0001.abs`,
+`0002/firmware_0002.abs`, …) and updates [`builds/INDEX.md`](builds/INDEX.md).
+Pass `ARCHIVE=0` (or `--no-archive`) to skip saving. Set
+`ALISIM_SRC=/path/to/AliSimulator_Repacked_Remote_App/src` only if you want to
+override the bundled `../vendor/AliSimulator_Repacked_Remote_App_Source.zip`
+(otherwise `tools/resolve_alisim.sh` caches it in `build/.alisim/`).
 
 | # | gate | what it establishes |
 |---|---|---|
-| 1 | `make check` | every source compiles clean, no libc in target code, tools valid, packer self-tests |
+| 1 | `make check` | every source compiles clean, no libc in target code, Python/shell tools valid, packer & repacker self-tests |
 | 2 | `make test` | 11 host suites (db, demux, ir, si, int64, libc, usb, sat2ip, osd, menu, flash_bounds) |
-| 3 | LLVM build | 0 warnings; entry, layout, codegen and flash fit verified statically |
+| 3 | LLVM build | 0 warnings; entry, layout, codegen and flash fit verified statically + linker guard negative tests |
 | 4 | entry points | `_start`, `main`, every cooperative task and HAL entry is really in the image |
-| 5 | packaging | OTA container + a real 4 MiB ALi NCRC `.abs` with our maincode |
-| 6 | AliSimulator | the `.abs` boots through the vendor boot ROM/bootloader with strict CRC; a NEC script drives MENU/DOWN/UP/OK/EXIT/EXIT; display, UART, flash and front-panel sidecars are recorded |
+| 5 | packaging | OTA container (`FIRMWARE.BIN`), flat 4 MiB image (erased bootloader), + 4 MiB ALi NCRC `.abs` with our maincode |
+| 6 | AliSimulator | the `.abs` boots through the vendor boot ROM/bootloader with strict CRC; a NEC script drives MENU/DOWN/UP/OK/EXIT/EXIT; display PNGs, UART logs (`abs-uart.log`), flash and front-panel sidecars are recorded |
 
 See [`../vendor/README.md`](../vendor/README.md) for AliSimulator setup and the
 [dated acceptance report](docs/verification/VERIFICATION-PIPELINE-2026-12-05.md)

@@ -1,12 +1,34 @@
 #!/usr/bin/env python3
 """Exercise linker assertions using a zig cc toolchain, without hardware."""
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
+
+def find_zig() -> str:
+    env = os.environ.get('ZIG')
+    if env:
+        return env
+    on_path = shutil.which('zig')
+    if on_path:
+        return on_path
+    try:
+        import ziglang
+        candidate = Path(ziglang.__file__).resolve().parent / 'zig'
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
+    except ImportError:
+        pass
+    raise SystemExit(
+        'error: zig not found (install with: pip install -r requirements-pipeline.txt, '
+        'or set ZIG=/path/to/zig)'
+    )
+
+
 root = Path(__file__).resolve().parents[1]
-zig = os.environ.get('ZIG', 'zig')
+zig = find_zig()
 flags = ['--target=mipsel-freestanding', '-march=mips32r2', '-mabi=32',
          '-msoft-float', '-mno-abicalls', '-fno-pic', '-G', '0']
 cases = {

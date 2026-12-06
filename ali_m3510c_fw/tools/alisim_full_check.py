@@ -343,21 +343,32 @@ def main() -> int:
                 led = _front_panel(sim)
                 report.sidecar("front-panel", "OK" if led else "WARN", led or "no CH455 state")
                 sim_ok, script = (not args.no_keys), args.keys
-                if script:
+                steps = _script(script) if (sim_ok and script) else []
+                if steps:
                     passed = 0
-                    for name, command in _script(script):
+                    for step, (name, command) in enumerate(steps, 1):
                         got, new = press(sim, regs, command, name,
                                          rf"\[key\] scancode 0x{command:02X}")
                         if got:
                             passed += 1
                         fb = framebuffer(sim)
-                        opaque = save_rgb_via_vendor(out / f"abs-{passed:02d}-{command:02X}.png", fb)
-                        capture_display(sim, out / f"abs-{passed:02d}-{command:02X}-display.png")
+                        opaque = save_rgb_via_vendor(out / f"abs-{step:02d}-{command:02X}.png", fb)
+                        key_nonblack, _ = capture_display(
+                            sim, out / f"abs-{step:02d}-{command:02X}-display.png")
+                        record["shots"].append({
+                            "stage": f"abs-{step:02d}-{command:02X}",
+                            "key": name,
+                            "scancode": f"0x{command:02X}",
+                            "consumed": got,
+                            "opaque": opaque,
+                            "display_nonblack": key_nonblack,
+                        })
                         print(f"    key {name:<6} 0x{command:02X}: "
                               f"{'consumed' if got else 'NOT CONSUMED'} -> {new[:70]!r} "
                               f"({opaque:,} px)")
-                    report.stage("remote script (.abs)", passed == len(_script(script)),
-                                 f"{passed}/{len(_script(script))} NEC keys consumed")
+                    report.stage("remote script (.abs)", passed == len(steps),
+                                 f"{passed}/{len(steps)} NEC keys consumed")
+            (out / "abs-uart.log").write_text(uart_text(sim), encoding="utf-8", errors="replace")
             report.stage("nonzero final PC (.abs)", (sim.mu.reg_read(regs[0]) & ~1) != 0,
                          f"PC=0x{sim.mu.reg_read(regs[0]):08X} after the run")
 
@@ -411,6 +422,7 @@ def main() -> int:
             nonblack, _ = capture_display(sim, out / "flat-00-boot-display.png")
             report.sidecar("display", "OK" if opaque > 20000 else "WARN",
                            f"flat: {opaque:,} px opaque, {nonblack:,} px display")
+        (out / "flat-uart.log").write_text(uart_text(sim), encoding="utf-8", errors="replace")
         record["images"]["flat"] = {"path": str(args.flat), "bytes": len(payload),
                                     "booted": ok,
                                     "pc": f"0x{sim.mu.reg_read(regs[0]):08X}"}
