@@ -8,11 +8,13 @@ on:
   push:
     paths:
       - 'ali_m3510c_fw/**'
+      - 'alisimulator/**'
       - 'vendor/**'
       - '.github/workflows/firmware.yml'
   pull_request:
     paths:
       - 'ali_m3510c_fw/**'
+      - 'alisimulator/**'
       - 'vendor/**'
       - '.github/workflows/firmware.yml'
   workflow_dispatch:
@@ -55,5 +57,7 @@ jobs:
             ali_m3510c_fw/build/ali_m3510c_fw.abs.manifest.json
             ali_m3510c_fw/build/FIRMWARE.BIN
             ali_m3510c_fw/build/alisim-full/
-            alisimulator/sidecars/
+            alisimulator/
+            !alisimulator/**/__pycache__/
+            !alisimulator/**/*.pyc
           if-no-files-found: error

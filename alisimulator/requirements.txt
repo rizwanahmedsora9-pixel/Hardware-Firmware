@@ -1,0 +1,4 @@
+unicorn
+capstone
+numpy
+pillow

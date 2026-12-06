@@ -1,0 +1,13 @@
+{
+  "note": "Files managed by ali_m3510c_fw/tools/sync_alisim_sidecars.py; user files outside this list are untouched.",
+  "source": "alisimulator/sidecars",
+  "latest": "firmware_0001.abs",
+  "files": [
+    "LATEST.txt",
+    "ali_m3510c_fw.abs.json",
+    "firmware.abs.json",
+    "firmware_0001.abs",
+    "firmware_0001.abs.json",
+    "repacked.abs.json"
+  ]
+}

@@ -184,6 +184,10 @@ if [ -f "$BUILD/ali_m3510c_fw.abs" ]; then
   printf '  4 MiB NCRC .abs : %s/ali_m3510c_fw.abs\n' "$BUILD"
   [ -f "$BUILD/ali_m3510c_fw.abs.json" ] && \
     printf '  AliSim sidecar  : %s/ali_m3510c_fw.abs.json\n' "$BUILD"
+  [ -f "$ROOT/alisimulator/run_tv.py" ] && \
+    printf '  AliSim app      : %s/alisimulator/ (run_tv.py / run_tv.sh / run_tv.bat)\n' "$ROOT"
+  [ -f "$ROOT/alisimulator/dumps/LATEST.txt" ] && \
+    printf '  auto-loaded fw  : %s/alisimulator/dumps/%s\n' "$ROOT" "$(cat "$ROOT/alisimulator/dumps/LATEST.txt")"
   [ -d "$ROOT/alisimulator/sidecars" ] && \
     printf '  sidecar folder  : %s/alisimulator/sidecars/ (index: INDEX.md)\n' "$ROOT"
   printf '  raw maincode    : %s/llvm/ali_m3510c_fw.bin\n' "$BUILD"

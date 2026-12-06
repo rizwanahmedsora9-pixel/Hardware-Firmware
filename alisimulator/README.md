@@ -1,74 +1,132 @@
-# AliSimulator sidecars (`alisimulator/`)
+# AliSimulator (Ready-to-Run Standalone App + Latest Firmware + Sidecars)
 
-This folder holds every AliSimulator remote/profile sidecar (`.abs.json`) for our
-custom ALi M3510C / C3503C firmware builds so **`MENU` and remote buttons always
-work** without `no remote key table in sidecar/profile or RAM` errors.
+This folder is the **complete, working AliSimulator application** pre-loaded
+with:
 
-Browse the live list of registered sidecars in **[`sidecars/INDEX.md`](sidecars/INDEX.md)**.
+1. **The full simulator app** (`src/`, optional fast C++ core in `cpp/`,
+   `requirements.txt`, and one-click launchers for Windows, macOS, and Linux).
+2. **All remote-control sidecars** (`dumps/*.abs.json`, mirrored from
+   [`sidecars/`](sidecars/INDEX.md)), so `MENU` and remote keys work immediately
+   with no `no remote key table` error.
+3. **A real copy of the latest built 4 MiB `.abs` firmware** inside `dumps/`
+   (recorded in `dumps/LATEST.txt`, updated automatically on every build — e.g.
+   `firmware_0001.abs` → `firmware_0002.abs` → …). No symlinks are used, so
+   downloading this folder alone works on Windows, macOS, and Linux.
+
+> **Hardware safety notice:** The bundled `.abs` image is a **simulator /
+> research build**. Do **not** flash it to a physical satellite receiver.
+
+---
+
+## Quick start (2 steps after downloading `alisimulator/`)
+
+### Step 1 — Install Python dependencies (once)
+
+Requires Python 3.10+ (with `tkinter` included in standard Windows/macOS Python
+installers; on Debian/Ubuntu install `python3-tk` if missing).
+
+```bash
+cd alisimulator
+pip install -r requirements.txt
+```
+
+### Step 2 — Launch (auto-loads the latest built firmware)
+
+| Platform | TV + Remote GUI (recommended) | Step / Register Debugger GUI |
+|---|---|---|
+| **Windows** | Double-click **`run_tv.bat`** | Double-click **`run_debugger.bat`** |
+| **macOS / Linux** | **`./run_tv.sh`** | **`./run_debugger.sh`** |
+| **Any OS (CLI)** | **`python3 run_tv.py`** | **`python3 run_tv.py --debugger`** |
+
+Running `python3 src/tv_gui.py` or `python3 src/gui_simulator.py` with **no
+arguments** also auto-loads the latest firmware from `dumps/LATEST.txt`.
+
+To open a different image explicitly:
+
+```bash
+python3 run_tv.py path/to/other_firmware.abs
+python3 run_tv.py --print-default    # show which image will auto-load
+```
+
+---
 
 ## Folder layout
 
 ```text
 alisimulator/
-├── README.md                        # This guide
-└── sidecars/
-    ├── INDEX.md                     # Auto-generated table of every sidecar added here
-    ├── firmware_0001.abs.json       # Exact SHA-256 / SHA-1 sidecar for builds/0001/firmware_0001.abs
-    ├── firmware_0002.abs.json       # Auto-added whenever a new firmware build is generated
-    ├── firmware.abs.json            # Exact SHA-256 / SHA-1 sidecar for downloads/firmware.abs
-    ├── ali_m3510c_fw.abs.json       # Reusable auto-match profile for build/ali_m3510c_fw.abs
-    └── repacked.abs.json            # Reusable auto-match profile for images named repacked.abs
+├── README.md                    # This file
+├── UPSTREAM_README.md           # Original AliSimulator README from vendor ZIP
+├── BUNDLE_INDEX.md              # Original bundle index from vendor ZIP
+├── requirements.txt             # unicorn, numpy, pillow
+├── run_tv.py                    # Cross-platform launcher (checks deps, auto-loads LATEST.txt)
+├── run_tv.bat / run_tv.sh       # Double-click / shell launcher for TV + remote GUI
+├── run_debugger.bat / .sh       # Double-click / shell launcher for debugger GUI
+├── src/                         # AliSimulator Python application (tv_gui.py, simulator.py, chips/…)
+├── cpp/                         # Optional fast C++ emulator source (see cpp/build.sh, cpp/build.bat)
+├── dumps/                       # Auto-loaded firmware + live sidecars (used by tv_gui.py)
+│   ├── LATEST.txt               # Filename auto-loaded on startup (e.g. firmware_0001.abs)
+│   ├── firmware_0001.abs        # Real 4 MiB copy of the LATEST compiled build (updates each build)
+│   ├── firmware_0001.abs.json   # Exact SHA-256 sidecar for build 0001 (all old sidecars kept)
+│   ├── firmware.abs.json        # Exact SHA-256 sidecar for downloads/firmware.abs
+│   ├── ali_m3510c_fw.abs.json   # Auto-match profile for any C3503C build named ali_m3510c_fw.abs
+│   └── repacked.abs.json        # Auto-match profile for any C3503C build named repacked.abs
+└── sidecars/                    # Tracked sidecar registry + INDEX.md table
+    ├── INDEX.md                 # Auto-generated list of every sidecar & active firmware
+    └── *.abs.json
 ```
 
-## How every new firmware build stays matched automatically
+> **Note on earlier firmware builds:** `dumps/` holds **only the single latest**
+> 4 MiB `.abs` copy so `alisimulator/` stays small (~5.7 MiB), while **all**
+> historical `firmware_NNNN.abs` builds remain permanently archived in
+> `../ali_m3510c_fw/builds/0001/`, `0002/`, … and **all** their `.abs.json`
+> sidecars stay in `dumps/` so opening any older build still matches its remote
+> key table by SHA-256 automatically.
 
-Whenever you run `make full`, `make alisim`, or `make abs` in `ali_m3510c_fw/`:
+---
 
-1. `tools/gen_alisim_sidecar.py` parses `ali_m3510c_fw/drivers/driver_ir.c` directly
-   (single source of truth) and sets `device.irCoding = "nec"`, `simulator.irKeyTable`,
-   and `simulator.irKeyNames` (34 VKEYs / 36 button names; standard NEC address `0x00`).
-2. `tools/archive_build.py` saves the exact per-build sidecar beside each new image
-   (`ali_m3510c_fw/builds/NNNN/firmware_NNNN.abs.json`).
-3. `tools/sync_alisim_sidecars.py` automatically:
-   - copies `firmware_NNNN.abs.json` into **`alisimulator/sidecars/`** (preserving older
-     builds' sidecars untouched if scancodes ever change later),
-   - refreshes the reusable `autoMatchFilename` profiles (`ali_m3510c_fw.abs.json` and
-     `repacked.abs.json`, fail-closed to C3503C variant `0xC000`),
-   - updates **[`sidecars/INDEX.md`](sidecars/INDEX.md)** (and lists any custom `.json`
-     you drop in manually without deleting it),
-   - syncs all sidecars and `.abs` build links into the bundled AliSimulator cache
-     (`ali_m3510c_fw/build/.alisim/AliSimulator_Repacked_Remote_App/dumps/`), so every
-     build and sidecar shows up inside **`tv_gui.py`'s `Dump:` and `JSON:` dropdowns**.
+## Automatic updates when you compile new firmware
 
-Because each `firmware_NNNN.abs.json` carries exact `image.sha256`, `image.sha1`, and
-`image.size`, opening an archived `.abs` from **any folder — even after renaming it —**
-automatically matches its sidecar once synced into `AliSimulator/dumps/`.
-
-## Commands
+From the repository root, every build automatically refreshes `alisimulator/`:
 
 ```bash
-# 1. Refresh alisimulator/sidecars/ + INDEX.md (and auto-extracted AliSimulator dumps/)
-make -C ali_m3510c_fw alisim-sync
-
-# 2. Sync into YOUR OWN local AliSimulator folder (Linux / macOS)
-make -C ali_m3510c_fw alisim-sync ALISIM_DIR=/path/to/AliSimulator_Repacked_Remote_App
-
-# 3. Same on Windows (copies .abs files into dumps/ instead of symlinking)
-py ali_m3510c_fw/tools/sync_alisim_sidecars.py --alisim-dir C:\path\to\AliSimulator_Repacked_Remote_App --copy-builds
-
-# 4. Launch AliSimulator TV GUI directly with all builds & sidecars loaded
-make -C ali_m3510c_fw alisim-gui
-
-# 5. List or verify every registered sidecar
-make -C ali_m3510c_fw alisim-list
-make -C ali_m3510c_fw builds-verify
+make -C ali_m3510c_fw full          # 6-gate pipeline + archive builds/NNNN/ + update alisimulator/
+make -C ali_m3510c_fw alisim        # fast C-edit loop + archive + update alisimulator/
+make -C ali_m3510c_fw abs           # compile + repack + archive + update alisimulator/
+make -C ali_m3510c_fw alisim-sync   # manually re-sync sidecars/ and latest .abs into dumps/
+make -C ali_m3510c_fw alisim-list   # print active auto-loaded firmware & all registered sidecars
+make -C ali_m3510c_fw alisim-gui    # sync and launch run_tv.py
 ```
 
-### Adding your own custom sidecar
+* When a custom/user `.json` or `.abs` file is placed in `dumps/` (or
+  `sidecars/`), `sync_alisim_sidecars.py` preserves it (it only updates/retires
+  filenames listed in `dumps/.managed_sidecars.json`).
+* Inside `tv_gui.py`, keep **`JSON: Auto`** and **`IR: Auto`**. All sidecars
+  in `dumps/` (including standalone profiles `ali_m3510c_fw.abs.json` and
+  `repacked.abs.json`) are also selectable directly from the **`JSON:`**
+  dropdown.
 
-Drop any `.json` file into `alisimulator/sidecars/` and run `make -C ali_m3510c_fw alisim-sync`.
-It is preserved automatically, shown in `sidecars/INDEX.md`, and copied into `dumps/`.
+---
 
-> **Hardware safety note:** These sidecars and firmware builds are for **AliSimulator /
-> research only**. Do not flash repacked `.abs` images to a physical receiver without
-> completing `ali_m3510c_fw/docs/BRINGUP.md` §3–§4.
+## Upstream provenance & patches (`src/`)
+
+Extracted from `vendor/AliSimulator_Repacked_Remote_App_Source.zip` (omitting
+1,755 historical regression files under upstream `tests/`; the vendor ZIP itself
+is kept untouched). Only **3 minimal patches** were applied to `src/`:
+
+1. **`src/dump_catalog.py`**
+   - Skip dotfiles (such as `.managed_sidecars.json`) when walking `dumps/`.
+   - Added `default_dump(fallback)` resolving `dumps/LATEST.txt` → highest
+     `firmware_NNNN.abs` → `ali_m3510c_fw.abs` / `repacked.abs` / `firmware.abs`
+     → first image in `dumps/` → `fallback`.
+   - Extended `sidecar_presets()` to include standalone `*.json` sidecars in
+     `dumps/` so auto-match and historical profiles appear in the `JSON:` dropdown.
+2. **`src/tv_gui.py`**
+   - Added Caps Lock (`keysym.lower()`) fallback in `on_key()` so keyboard
+     shortcuts keep working with Caps Lock enabled.
+   - Changed default no-arg image in `main()` from `"dump_maciej.bin"` to
+     `dump_catalog.default_dump("dump_maciej.bin")`.
+3. **`src/gui_simulator.py`** (CRLF line endings preserved)
+   - Changed default no-arg image in `main()` from `"dump.bin"` to
+     `dump_catalog.default_dump("dump.bin")`.
+
+Optional C++ speedup backend sources are in `cpp/` — see [`UPSTREAM_README.md`](UPSTREAM_README.md).

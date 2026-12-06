@@ -19,7 +19,7 @@ mandatory append-only chat log ([`AGENTS.md`](AGENTS.md)).
 |---|---|
 | Understand permanent repo rules & citation standards | [`AGENTS.md`](AGENTS.md) |
 | Build, test, or simulate the custom MIPS32 firmware | [`ali_m3510c_fw/README.md`](ali_m3510c_fw/README.md) |
-| Browse or sync AliSimulator remote sidecars (`.abs.json`) | [`alisimulator/README.md`](alisimulator/README.md) · [`INDEX.md`](alisimulator/sidecars/INDEX.md) |
+| Run the standalone AliSimulator app (auto-loads latest firmware + sidecars) | [`alisimulator/README.md`](alisimulator/README.md) · [`sidecars/INDEX.md`](alisimulator/sidecars/INDEX.md) |
 | Browse firmware architecture & bring-up guides | [`ali_m3510c_fw/docs/README.md`](ali_m3510c_fw/docs/README.md) |
 | Choose between `.bin`, `FIRMWARE.BIN`, and `.abs` | [`ali_m3510c_fw/docs/UPGRADE-FILE.md`](ali_m3510c_fw/docs/UPGRADE-FILE.md) |
 | Read the final AliSimulator trace report (Reports 1–5) | [`investigations/alisimulator/report5/FINAL_REPORT.md`](investigations/alisimulator/report5/FINAL_REPORT.md) |
@@ -47,7 +47,7 @@ Hardware-Firmware/
 │   ├── dist/ downloads/       # Prebuilt custom payload & AliSimulator-tested NCRC .abs image
 │   └── docs/                  # Architecture guides, dated verification/, and OSD/AliSimulator captures
 │
-├── alisimulator/              # Central AliSimulator sidecar registry (sidecars/*.abs.json + INDEX.md)
+├── alisimulator/              # Standalone working AliSimulator app + dumps/ (latest .abs + all sidecars) + launchers
 ├── vendor/                    # Read-only third-party reference inputs (original dump + AliSimulator ZIP)
 ├── investigations/            # Closed reverse-engineering & emulator trace studies
 │   └── alisimulator/          # ALi M3510C/C3503C trace: browsable report5/ + split report5_parts/
@@ -89,9 +89,9 @@ make -C ali_m3510c_fw verify         # static check of ELF entry, layout, codege
 make -C ali_m3510c_fw linker-check   # exercise linker script ASSERT guards via zig cc
 make -C ali_m3510c_fw alisim         # fast C-edit loop: rebuild -> repack & archive 4 MiB .abs -> AliSimulator
 make -C ali_m3510c_fw full           # 6-gate pipeline (auto-unpacks AliSimulator, archives builds/NNNN/)
-make -C ali_m3510c_fw alisim-sync    # sync alisimulator/sidecars/ into AliSimulator dumps/ (pass ALISIM_DIR=...)
-make -C ali_m3510c_fw alisim-gui     # launch AliSimulator TV GUI with all builds & sidecars loaded
-make -C ali_m3510c_fw builds-verify  # verify SHA-256 & .abs.json sidecar of all builds in builds/
+make -C ali_m3510c_fw alisim-sync    # refresh alisimulator/ (sidecars/ + dumps/ latest .abs + LATEST.txt)
+make -C ali_m3510c_fw alisim-gui     # launch standalone alisimulator/ TV GUI (auto-loads latest build)
+make -C ali_m3510c_fw builds-verify  # verify SHA-256 of builds/ and standalone alisimulator/ bundle
 ```
 
 ### Investigation archive verification & reassembly

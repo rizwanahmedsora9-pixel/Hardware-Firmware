@@ -1,0 +1,185 @@
+# AliSimulator
+
+> **Cleaned workspace:** Firmware images and their sidecars, live evidence/capture outputs, run-result logs, and video samples were removed from this project. Emulator source, tests, documentation, configuration, documentation images, and expected test fixtures were retained. Firmware-dependent runs require an image supplied by the user.
+
+An emulator of ALi set-top-box firmware (MIPS32 + MIPS16e, Unicorn or the project's own C++ core): it boots a flash dump or an official update image, runs the box's application, draws its OSD through models of the graphics engine and display layers, and lets you drive it with a virtual remote, the front-panel keys and the firmware's UART console. The general introduction -- what is emulated and how (display, front panel, remote, tests, the C++ engine) -- is the article at https://www.elektroda.pl/rtvforum/topic4186501.html (Polish). The self-test report with a screenshot of every supported box is published at https://openshwprojects.github.io/AliSimulator/ after every push.
+
+Quick start: `pip install unicorn capstone numpy pillow`, then run `python src/tv_gui.py /path/to/your-image.abs` with an image you provide, `python src/gui_simulator.py` for the debugger, or `python run_all_tests.py [--slow] [--engine cpp]` for the tests. Firmware-dependent tests need their input images, which are no longer bundled; `dumps/README.md` records the cleaned state. The C++ engine builds with `cpp\\build.bat` (MSVC) or `sh cpp/build.sh` (g++) and is selected with `ALISIM_ENGINE=cpp`. Historical setup notes are in `REPACKED_ABS_SETUP.md` and `RUN_C3503_PROFILE.md`; their former firmware images and profiles are not included. The detailed developer notes are in `docs/development_notes.md`. The C3503 launcher selects the optimized C++ core when available, and the TV window defaults to **Fast** pace (switch to **Realtime** to pace it to wall time).
+
+For building a small C application for `dump_maciej.bin`, preserving its factory bootloader, and testing repeated UART updates, see [the Maciej bootloader workflow](docs/maciej_bootloader.md) -- it also covers the v4 demo (a command line, the TV picture, the front panel, the remote and USB, all checked in the emulator); [the bootloader flash survey](docs/bootloader_flash_survey.md) runs the same UART flash procedure on every image in the emulator.
+
+For the HW102 OTP-backed input-gate fix, manual fallback, C3503-scoped GMA policy, and validation limits, see [the HW102 integration note](notes/HW102_workaround_integration_2026-11-24.md).
+
+## Optional host-routed USB network adapter
+
+The TV window and debugger can attach a **Virtual RNDIS Ethernet adapter** to the C3503/C3505/C3507 EHCI host. Enable **Host network · RNDIS (at restart)** in the TV window, or **Host network via RNDIS (at reset)** in the debugger, then restart the emulation. It uses unprivileged Python sockets, so the host OS routes outbound traffic through its currently active Wi-Fi or Ethernet connection; no TAP/TUN interface or administrator setup is needed. If a USB stick is also selected, the two virtual devices share the root port through a high-speed virtual hub (the guest firmware must support hubs).
+
+The guest receives an IPv4 lease (`192.168.225.100/24`), router/DNS (`192.168.225.1`), and can initiate unicast TCP/UDP traffic to LAN or Internet addresses reachable by the host. The gateway blocks host loopback and link-local targets and does not accept unsolicited inbound connections. It is **not** a simulated RT5370, RT3070, or MT7601 Wi-Fi dongle: receiver firmware must include an RNDIS/USB-Ethernet driver or it will not bind. This feature does not emulate 802.11 scanning, SSID selection, or Wi-Fi authentication. Use only firmware you trust; the guest can initiate network requests through the host.
+
+Scope: IPv4 TCP/UDP unicast plus DNS via the host resolver. IPv6, IP fragments, multicast/broadcast forwarding (including mDNS/SSDP discovery), raw ICMP to remote hosts, and inbound connections are not bridged. The virtual router itself answers ARP, DHCP, and local ping. Both GUIs pace execution to Realtime while host networking is enabled so guest TCP timers do not outrun host socket responses. Firmware-dependent compatibility still needs validation with the user's own image; firmware files remain excluded from this workspace.
+
+## Supported chips
+
+| Chip | Module | Chip ID | Receivers | Images | Second CPU (SEE) |
+|---|---|---|---|---|---|
+| ALi M3801 / M3612 (the silicon reports itself as S3811) | `src/chips/m3801.py` | 0x3811 | DVB-T HD, DVB-C HD, DVB-S2 HD and DVB-S2 + DVB-T2/C combo | 18 (+ the SDK test program `ali_sdk.bin`) | no |
+| ALi M3601A / M3601E / M3601S / M3602 / M3606 (the M36xx family) | `src/chips/m3602.py` | 0x3602 (M3602), 0x3603 (M3601 / M3606) | DVB-T, DVB-C and DVB-S2 HD | 73 | M3601A / M3606 / S3606H: yes (the `seecode` chunk) |
+| ALi M3503 / M3510 / M3511 / M3515 / M3516A / M3516C / M3516F | `src/chips/m3503.py` | 0x3503 (0x35030001 rev B on M3510B / M3511 / M3515 / M3516) | DVB-S2 HD and DVB-S2 + DVB-T2/C combo (128 / 256 MB DDR3) | 20 | ESR-250: no; the others: yes |
+| ALi C3503C / C3503D / C3507 (M3510C / M3510D / M3507) | `src/chips/c3503.py` | 0x3503 (0x3503C000 on C3503C, 0x3503D000 on C3503D), 0x3507 (C3507) | DVB-S2 HD | 5 | no |
+| ALi C3505 (M3521A / M3526A / M3529A / M3529F / M3626A / M3712A / M3716A) | `src/chips/c3505.py` | 0x3505 | DVB-S2, DVB-T2/C and DVB-C HD with HEVC (128 / 256 MB DDR3) | 42 | yes |
+| ALi M3821 / M3821A / M3822P | `src/chips/m3821.py` | 0x3821 | DVB-T2/C HD with HEVC | 7 | M3821A: yes; M3821 / M3822P: yes or no |
+| ALi M3329 / M3329C / M3329E (M3327 platform) | `src/chips/m3329.py` | 0x3329 (0x3101 on M3329C / M3101C) | DVB-S SD (2005-2010) | 7 | no |
+
+Every family boots its bootloader and application, draws its first OSD screen and answers the remote in the test suite; the per-box details are in the last table. Two MIPS images stop at their bootloader because their main code is encrypted for an external board security chip that is not modelled: the Ferguson Ariva 52E (I2C 0x62, `run_dump_a52e_security_ic.py`) and the Echolink EL-700 FTA (an 8051 security MCU over UART2 at 0xB8001400 supplying XTEA keys, `run_dump_el700_security_mcu.py`); one additional catalogued image, the Amiko HD9265+ (`ALi M3759A` / C3702, `boots: false`), is an ARMv7-A Cortex-A9 firmware outside the MIPS32/MIPS16e simulator scope. The M3329 boards boot from either parallel NOR or SPI flash and draw their OSD with the CPU (`OSD_M3327C`, or `GeM3602` at 0xB800E000 on the M3329E 7300 PVR); the T750i and newer C3505 / M3821A firmwares drive the display engine through register lists in RAM; the Ariva T50 draws with the M3602's own graphics engine (`src/ge_m3602.py`); everything else draws through the GE at 0xB800A000 (`src/ge_m36f.py`) and the GMA display layers (`src/gma_capture.py`). The suite runs on the C++ core (`python run_all_tests.py --slow --jobs 4`); the Unicorn engine (`--engine unicorn`) takes about seven times longer and is kept for lockstep debugging of the core, not for the suite.
+
+## Front-panel display chips
+
+| Chip | Bus | Modelled |
+|---|---|---|
+| TM1650 | I2C bit-banged on two GPIOs (`src/tm1650_decoder.py`) | 4 digits in the TV window, brightness and on/off, the key matrix KI1-7 x DIG1-4 answered on SDA when a panel button is pressed |
+| FD650K (TM1650-compatible) | the same | the same decoder with Ferguson's digit layout and 8-key map |
+| CH455 (TM1650-compatible) | the same | the same 4-digit display and key matrix protocol |
+| HD2015 (TM1650-compatible) | the same | keys (3-button panel without soldered display) |
+| Lemontree EuP MCU | I2C 0x28 bit-banged on two GPIOs (`src/lemontree_decoder.py`) | 8-byte CRC-16/XMODEM command frames, 4-digit / 8-char VFD text and front-panel key polling |
+| TM1628-class | 3-wire: CLK, DIO, STB (`src/tm1628_decoder.py`) | 4 digits, the key matrix KS1-10 x K1-2 |
+| uPD16312 / PT6312-class | 3-wire | the same command set, 7-segment LED and 14-segment VFD digit wirings |
+| PT6964 (TM1628-class) | 3-wire | the command set and the display RAM; the digits' segment wiring is not known |
+| 74HC164 shift register + 4-digit LED | CLK, DATA + 4 digit strobes (`src/hc164_decoder.py`) | time-multiplexed 4-digit 7-segment scan decoded to stable display text |
+| none | buttons straight on GPIO inputs (`src/gpio_keys.py`) | two buttons, modelled released |
+
+Which chip and which pins a box has is in its sidecar (`device.panel`); `src/front_panel.py` builds the decoder for a dump from it.
+
+## Tuners and demodulators
+
+| Chip | What it is | Model (`src/tuners.py`, `src/demods.py`) |
+|---|---|---|
+| Rafael Micro R820T | DVB-T silicon tuner, I2C 0x1A | register file, filter and image-rejection calibration, PLL lock; bit-reversed status reads |
+| Rafael Micro R836 / R840 / R850 | DVB-T2/C silicon tuner | 49 registers, both read protocols |
+| Rafael Micro R858 | dual-path DVB-C silicon tuner, I2C 0x6A | dual-path register file, bit-reversed status reads, PLL lock |
+| MaxLinear MxL603 / MxL608 | DVB-T/T2/C silicon tuner, I2C 0x60 / 0x63 | register protocol, lock status, tuned frequency and bandwidth decoded |
+| MaxLinear MxL5007T | DVB-T silicon tuner | the same |
+| MaxLinear MxL101SF | DVB-T tuner + demodulator in one chip | registers, lock |
+| Airoha AV2011 / AV2012 | DVB-S2 silicon tuner, I2C 0x60 / 0x61 / 0x63 | PLL lock, the fractional-N divider decoded to a frequency |
+| Silicon Labs Si2144 | DVB-T2/C silicon tuner | command / property protocol with its status bytes |
+| ALi M3031 | DVB-S2 silicon tuner, I2C 0x20 | chip ID, lock |
+| RDA Microelectronics RDA5815 / RDA5816 | DVB-S2 silicon tuner, I2C 0x60 / 0x0C | chip ID, lock, 24-bit / 32-bit fractional-N PLL decoded |
+| ALi S3501-class DVB-S2 demodulator | the M36xx chips' DVB-S2 demodulator on I2C 0x33 (sidecar `demodModel`); the same core sits inside the M3503 / C3505 at 0xB8028000 and the C3503 at 0xB804C000 | chip ID, lock and signal-quality registers |
+| AltoBeam ATBM7812 | DVB-T2 demodulator with an I2C repeater to its tuner | chip ID, gateway, lock |
+| Availink AVL6862 / AVL6762 | DVB-T2/C (and DVB-S2 on AVL6862) demodulator on SCB0, SCB3 (0xB8018D00) or bit-banged GPIO I2C, I2C 0x14 | 24-bit big-endian registers, FamilyID / ChipID, patch decompression, core ready word & command mailbox |
+| on-chip demodulators | the M3801's DVB-T (NIM_S3811), the M3503's DVB-S2 (NIM_S3503), the M3821's DVB-T2, the M3712A / M3716A's DVB-C (NIM_S3281) | a lock the firmware sees once "Signal + TS" is on (`src/chips/base.py`) |
+
+With "Signal + TS" on, the tuner reports a lock and the demultiplexer model (`src/dmx_m36.py`) is fed a synthetic DVB transport stream from `src/transport_stream.py`, so channel scans find and store services.
+
+## Tested devices
+
+One row per box (107 boxes, 173 images; the SDK test program `ali_sdk.bin` is not listed). "Boots", "App runs" and "OSD drawn" are what the sidecar records for the box's images; "Remote", "UART console" and "Signal + TS" mean a test in `tests/` covers it on that box (a `-` there means not tested, not necessarily not working).
+
+| Box | SoC | Front panel (GPIO) | Tuner | Images | Boots | App runs | OSD drawn | Remote | UART console | Signal + TS |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Amiko CHD8270+ | M3516A / M3503 (256 MB, 16 MB flash) | CH455 (SCL 135, SDA 134) | DVB-T2/C + DVB-C | 1 | yes | yes | yes | - | - | - |
+| Amiko Eco TC-200 | M3821A | CH455 (SCL 128, SDA 129) | internal DVB-T2/C | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8100 Series | M3601A / C3603 | CH455 (SCL 9, SDA 8) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8140 | M3612 / M3801 | CH455 (SCL 31, SDA 9) | DVB-T/C | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8140C SE | M3712A / C3505 | CH455 (SCL 107, SDA 108) | MxL603 | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8142 Twin-C | M3716A / C3505 | CH455 (SCL 107, SDA 108) | R858 | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8150 | M3511D / M3503 | CH455 (SCL 135, SDA 134) | AV2026 | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8155 | C3505 | CH455 (SCL 107, SDA 110) | internal DVB-S2 | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8200 Series | M3606B / C3603 | Lemontree EuP MCU (SCL 44, SDA 43) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8240 / GI Black Synaps | M3606B / C3603 | Lemontree EuP MCU (SCL 44, SDA 43) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8255+ | M3529A / C3505 (256 MB) | CH455 (SCL 107, SDA 108) | internal DVB-S2 | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8260+ | M3516A / M3503 (256 MB, 16 MB flash) | CH455 (SCL 135, SDA 134) | AV2012 + MxL608 (AVL6762) | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8265+ | C3505 (256 MB) | CH455 (SCL 107, SDA 108) | AV2012 + MxL608 (AVL6762) | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8270+ | M3516A / M3503 (256 MB, 16 MB flash) | CH455 (SCL 135, SDA 134) | DVB-S2 + DVB-T2/C | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8275+ | M3529A / C3505 (256 MB) | CH455 (SCL 107, SDA 108) | AV2012 + MxL608 (AVL6762) | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8300 Series | M3606A / C3603 | Lemontree EuP MCU (SCL 103, SDA 102) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Amiko HD8840 Combo | M3606C / C3603 | Lemontree EuP MCU (SCL 103, SDA 102) | AV2011 (S3501) + DVB-T/C | 1 | yes | yes | yes | - | - | - |
+| Amiko HD9265+ | M3759A / C3702 (ARMv7-A) | - | DVB-S2 + DVB-T2/C | 1 | no (ARMv7-A Cortex-A9 SoC) | no | no | - | - | - |
+| Amiko Impulse H.265 T2/C | M3626A / C3505 | CH455 (SCL 107, SDA 110) | MxL608 (AVL6762) | 1 | yes | yes | yes | - | - | - |
+| Amiko Impulse SAT | M3510B / M3503 | CH455 (SCL 135, SDA 134) | AV2026 | 1 | yes | yes | yes | - | - | - |
+| Amiko Impulse T2/C | M3821A | CH455 (SCL 128, SDA 129) | internal DVB-T2/C | 1 | yes | yes | yes | - | - | - |
+| Amiko Micro HD | M3612 / M3801 | CH455 (SCL 31, SDA 9) | S3501 | 1 | yes | yes | yes | - | - | - |
+| Amiko Micro HD SE | M3511B / M3503 | CH455 (SCL 135, SDA 134) | internal DVB-S2 | 1 | yes | yes | yes | - | - | - |
+| Amiko Mini Combo Extra | M3526A / C3505 (256 MB) | CH455 (SCL 107, SDA 110) | internal DVB-S2 + DVB-T2/C | 1 | yes | yes | yes | - | - | - |
+| Amiko Mini Combo HD SE | M3516C / M3503 (256 MB, 16 MB flash) | CH455 (SCL 135, SDA 134) | DVB-S2 + DVB-T2/C | 1 | yes | yes | yes | - | - | - |
+| Amiko Mini HD | M3606 / M3606F / C3603 | - | S3501 | 2 | yes | yes | yes | - | - | - |
+| Amiko Mini HD Combo | M3612 / M3801 | CH455 (SCL 31, SDA 9) | AV2012 + R836 (AVL6862) | 1 | yes | yes | yes | - | - | - |
+| Amiko Mini HD RE | M3511A / M3503 | CH455 (SCL 135, SDA 134) | internal DVB-S2 | 1 | yes | yes | yes | - | - | - |
+| Amiko Mini HD T2/C | M3612 / M3801 | CH455 (SCL 31, SDA 9) | R836 (AVL6862) | 1 | yes | yes | yes | - | - | - |
+| Amiko Mini HD265 | M3521A / C3505 | CH455 (SCL 107, SDA 110) | internal DVB-S2 | 1 | yes | yes | yes | - | - | - |
+| Amiko Mira WiFi | M3510C / C3503C | - | internal DVB-S2 | 1 | yes | yes | yes | - | - | - |
+| Amiko Mira2 WiFi | M3510D / C3503D | CH455 (SCL 24, SDA 23) | internal DVB-S2 | 1 | yes | yes | yes | - | - | - |
+| Amiko SHD-7900 / SHD-8000 | M3602B | Lemontree EuP MCU (SCL 62, SDA 171) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Amiko SHD-8110 | M3601A / C3603 | - | S3501 | 1 | yes | yes | yes | - | - | - |
+| Amiko SHD-8140 | M3612 / M3801 | CH455 (SCL 31, SDA 9) | AV2012 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Amiko SHD-8360 | M3606G / C3603 | Lemontree EuP MCU (SCL 103, SDA 102) | AV2012 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Amiko STHD-8800 Combo | M3602A | Lemontree EuP MCU + VFD (SCL 62, SDA 171) | AV2011 (S3501) + DVB-T | 1 | yes | yes | yes | - | - | - |
+| Amiko STHD-8820 Combo | M3606A / C3603 | Lemontree EuP MCU (SCL 103, SDA 102) | AV2011 (S3501) + DVB-T/C | 1 | yes | yes | yes | - | - | - |
+| Amiko T58 | M3821 | CH455 (SCL 128, SDA 129) | R836 | 1 | yes | yes | yes | yes | - | - |
+| Amiko X-Finder 2 | M3516A / M3503 (256 MB, 16 MB flash) | Lemontree meter MCU (SCL 135, SDA 134) | AV2011 / AV2012 + AVL6762 | 1 | yes | yes | yes | - | - | - |
+| Amiko X-Finder 3 | M3529F / C3505 (256 MB) | CH455 keypad (SCL 107, SDA 108) | AV2011 + MxL603 (AVL6762) | 1 | yes | yes | yes | - | - | - |
+| Amiko X-Finder+ | M3516F / M3503 (256 MB, 16 MB flash) | CH455 keypad/LEDs (SCL 135, SDA 134) | AV2011 + AVL6862 | 1 | yes | yes | yes | - | - | - |
+| BigSat DSR 6500 Lux | M3329C | 74HC164 + 4-digit LED (CLK 16, DATA 17, DIG 18..21) | internal DVB-S | 1 | yes | yes | yes | - | - | - |
+| BigSat DSR 7035 Plus | M3329C | CH455 (SCL 12, SDA 13) | internal DVB-S | 1 | yes | yes | yes | - | - | - |
+| Cabletech URZ0083 | M3601E | - | - | 8 | yes | yes | yes | yes | - | - |
+| Cabletech URZ0083Q | M3801 | TM1628-class 3-wire (CLK 31, DIO 9, STB 11) | MxL603 | 1 | yes | yes | yes | yes | - | - |
+| Cabletech URZ0086 | M3606 | - | MxL101SF | 5 | yes | yes | yes | yes | - | - |
+| Cabletech URZ0194S | M3801 | TM1628-class 3-wire (CLK 31, DIO 9, STB 11) | MxL603 | 1 | yes | yes | yes | yes | - | - |
+| Cabletech URZ0195 | M3801 | uPD16312-class 3-wire (CLK 31, DIO 9, STB 14) | MxL5007T / MxL603 | 2 | yes | yes | yes | yes | - | - |
+| Comsat TE 1050 HD | M3801 | no driver, 2 buttons (GPIO 31 / 9) | MxL603 | 1 | yes | yes | yes | yes | - | yes |
+| Dynavision Davinci / Sparkle Plus HD | M3602B | Lemontree EuP MCU (SCL 62, SDA 171) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Echolink EL-700 FTA | M3329C | SMTM51 MCU on UART2 (0xB8001400) | - | 1 | yes (bootloader only: main code is XTEA-encrypted for the board's security MCU) | no | no | - | - | - |
+| Echosonic Mini ESR-250 | M3510A | TM1650-compatible (SCL 135, SDA 134) | RDA5815 | 1 | yes | yes | yes | yes | - | - |
+| Edision Argus Miniplus Highspeed | M3606 / C3603 | - | - | 1 | yes | yes | yes | - | - | - |
+| Edision Argus VIP3 | M3606C / C3603 | Lemontree EuP MCU (SCL 103, SDA 102) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Edision Optimuss Underline | M3606 / C3603 | - | - | 1 | yes | yes | yes | - | - | - |
+| Edision Optimuss Underline 3in1 | M3612 / M3801 | CH455 (SCL 31, SDA 9) | AV2012 + R836 (AVL6862) | 1 | yes | yes | yes | - | - | - |
+| Edision Picco S2 | M3510D / C3503D | CH455 (SCL 24, SDA 23) | internal DVB-S2 | 1 | yes | yes | yes | - | - | - |
+| Edision Piccollino LED | M3511E / M3503 | CH455 (SCL 135, SDA 134) | internal DVB-S2 | 1 | yes | yes | yes | - | - | - |
+| Edision Piccollino S2 | M3521A / C3505 | CH455 (SCL 107, SDA 110) | internal DVB-S2 | 1 | yes | yes | yes | - | - | - |
+| Edision Piccollino S2+T2/C | M3526A / C3505 (256 MB) | CH455 (SCL 107, SDA 110) | internal DVB-S2 + DVB-T2/C | 1 | yes | yes | yes | - | - | - |
+| Edision Piccollo 3in1 Plus CI | M3516A / M3503 (256 MB, 16 MB flash) | CH455 (SCL 135, SDA 134) | DVB-S2 + DVB-T2/C | 1 | yes | yes | yes | - | - | - |
+| Edision Piccollo S2+T2/C | M3529A / C3505 (256 MB) | CH455 (SCL 107, SDA 108) | DVB-S2 + DVB-T2/C | 1 | yes | yes | yes | - | - | - |
+| Ferguson Ariva 104 | C3505 | FD650K (SCL 107, SDA 110) | M3031 | 3 | yes | yes | yes | yes | - | - |
+| Ferguson Ariva 154 Combo | C3505 | FD650K (SCL 107, SDA 108) | M3031 + R836 | 7 | yes | yes | yes | - | - | - |
+| Ferguson Ariva 204 | C3505 | FD650K (SCL 107, SDA 108) | M3031 | 4 | yes | yes | yes | - | - | - |
+| Ferguson Ariva 254 Combo | C3505 | FD650K (SCL 107, SDA 108) | M3031 + R836 | 9 | yes | yes | yes | - | - | - |
+| Ferguson Ariva 255 Combo | C3505 (256 MB) | FD650K (SCL 107, SDA 108) | M3031 + R836 (AVL6862) | 1 | yes | yes | yes | yes | - | - |
+| Ferguson Ariva 255 Combo S | C3505 (256 MB) | FD650K (SCL 107, SDA 108) | RDA5816 + R840 (AVL6862) | 1 | yes | yes | yes | yes | - | - |
+| Ferguson Ariva 52E | M3606 class | PT6964 3-wire (CLK 65, DIO 66, STB 64) | - | 1 | yes (bootloader only: the main code needs the board's security IC) | no | no | - | - | - |
+| Ferguson Ariva 53 | C3503C | - | M3031 | 1 | yes | yes | yes | yes | - | - |
+| Ferguson Ariva 54 | C3503D | FD650K (SCL 24, SDA 23) | M3031 | 1 | yes | yes | yes | yes | - | - |
+| Ferguson Ariva T50 | M3602 | - | MxL5007T | 1 | yes | yes | yes | yes | - | - |
+| Ferguson Ariva T650i | M3801 | FD650K (SCL 31, SDA 9) | MxL603 | 1 | yes | yes | yes | yes | - | yes |
+| Ferguson Ariva T750i | M3821 | FD650K (SCL 128, SDA 129) | MxL603 | 1 | yes | yes | yes | yes | - | - |
+| Ferguson Ariva T760i | C3505 | FD650K (SCL 107, SDA 110) | - | 4 | yes | yes | yes | yes | - | - |
+| Globo HD-XS2 / Opticum Blue XS65 | M3503 | TM1650-compatible (SCL 135, SDA 134) | AV2011 | 4 | yes | yes | yes | yes | yes | - |
+| Globo STB HD N3 | M3801 | TM1650 (SCL 31, SDA 9) | R820T | 1 | yes | yes | yes | yes | yes | yes |
+| Golden Media Uni-Box 9060 / 9080 HD | M3602B | Lemontree EuP MCU (SCL 62, SDA 171) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| ILTV HD | M3602B | Lemontree EuP MCU (SCL 62, SDA 171) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Kruger&Matz KM0183 | M3601E | - | - | 3 | yes | yes | yes | - | - | - |
+| Kruger&Matz KM0186 | M3606 | - | MxL101SF | 3 | yes | yes | yes | - | - | - |
+| Openbox S16 HD PVR | M3601S | TM1650-compatible (SCL 62, SDA 63) | - | 1 | yes | yes | yes | yes | - | - |
+| Openbox S16 HD PVR (EU ALi 3606C) | S3606H / M3606C | TM1650-compatible (SCL 62, SDA 63) | AV2011 (S3501) | 1 | yes | yes | yes | yes | - | - |
+| Opticum 4000A / Globo 7010A | M3329C | 74HC164 + 4-digit LED (CLK 16, DATA 17, DIG 18..21) | internal DVB-S | 1 | yes | yes | yes | yes | - | - |
+| Opticum 7300 PVR CI2CX | M3329E | PT6312 14-segment VFD (CLK 3, DIO 2, STB 4) | internal DVB-S | 1 | yes | yes | yes | yes | - | - |
+| Opticum Blue R265 Lite | M3822P | HD2015 (SCL 57, SDA 58) | MxL608 | 3 | yes | yes | yes | yes | yes | yes |
+| Opticum HD S50 | M3601S | - | - | 2 | yes | yes | yes | yes | - | - |
+| Opticum HD S60 | M3601S | TM1650-compatible (SCL 62, SDA 63) | - | 2 | yes | yes | yes | yes | - | - |
+| Opticum HD T90 (update for the T90 / STB HD N2 / N3 boards) | M3801 | TM1650 (SCL 31, SDA 9) | R820T | 1 | yes | yes | yes | yes | yes | - |
+| Opticum HD X4 220 | M3602B | Lemontree EuP MCU (SCL 62, SDA 171) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Opticum HD X402p / X403p | M3602B | Lemontree EuP MCU (SCL 62, SDA 171) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Opticum HD X7 Combo | M3602A | Lemontree EuP MCU + VFD (SCL 62, SDA 171) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Opticum HD X110p | M3606 | TM1650-compatible (SCL 9, SDA 8) | AV2011 | 10 | yes | yes | yes | yes | yes | - |
+| Opticum STB HD N2 | M3801 | TM1650 (SCL 31, SDA 9) | unknown | 1 | yes | yes | yes | yes | yes | - |
+| Opticum X110TS | M3606 | TM1650-compatible (SCL 9, SDA 8) | AV2011 + MxL101SF | 9 | yes | yes | yes | yes | yes | - |
+| Opticum X80 Premium | M3329C | CH455 (SCL 30, SDA 31) | internal DVB-S | 1 | yes | yes | yes | yes | - | - |
+| Opticum XS65 Combo | M3515 / M3503 (256 MB) | FD650K (SCL 135, SDA 134) | AV2011 | 1 | yes | yes | yes | yes | - | - |
+| Opticum XS65 Twin | M3511 / M3503 (256 MB) | FD650K (SCL 135, SDA 134) | AV2011 (2x DVB-S2, S3501) | 1 | yes | yes | yes | yes | - | - |
+| Proton HD | M3602B | Lemontree EuP MCU (SCL 62, SDA 171) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| SAB Titan I HD 3602 | M3602B | Lemontree EuP MCU (SCL 62, SDA 171) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |
+| Satellite board s15125 (2005) | M3329 | TM1650-compatible (SCL 15, SDA 16) | - | 1 | yes | yes | yes | yes | - | - |
+| Strong Prima VIII | M3801 | no driver, 2 buttons (GPIO 31 / 9) | MxL603 / Si2144 | 2 | yes | yes | yes | yes | - | - |
+| Strong SRT 8115 | M3801 | TM1628-class 3-wire (CLK 31, DIO 9, STB 11) | MxL603 | 1 | yes | yes | yes | yes | - | - |
+| Synaps STC-3220 Combo | M3516A / M3503 (256 MB, 16 MB flash) | CH455 (SCL 135, SDA 134) | DVB-S2 + DVB-T2/C | 1 | yes | yes | yes | - | - | - |
+| Thomson THT501 | M36xx | - | MxL101SF | 3 | yes | yes | yes | yes | - | - |
+| Yumatu Full HD IQ / HD X4 | M3602B | Lemontree EuP MCU (SCL 62, SDA 171) | AV2011 (S3501) | 1 | yes | yes | yes | - | - | - |

@@ -1,0 +1,14 @@
+# Build outputs
+x64/
+Debug/
+Release/
+build/
+build-*/
+*.obj
+*.pdb
+*.exe
+*.lib
+*.exp
+*.ilk
+*.log
+*.tlog/

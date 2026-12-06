@@ -123,30 +123,26 @@ alisim: abs
 full:
 	ARCHIVE="$(ARCHIVE)" LABEL="$(LABEL)" ./tools/full_pipeline.sh
 
-# Sync alisimulator/sidecars/ + INDEX.md (and copy into AliSimulator's dumps/
-# folder; pass ALISIM_DIR=/path/to/AliSimulator_Repacked_Remote_App or COPY_BUILDS=1).
+# Sync standalone ../alisimulator/ (sidecars/ + dumps/ with real copy of latest
+# firmware_NNNN.abs + LATEST.txt). Pass ALISIM_DIR=/path/to/external to sync
+# another copy, or ALL_BUILDS=1 to place every archived build in dumps/.
 alisim-sync:
 	python3 tools/sync_alisim_sidecars.py \
 	  $(if $(ALISIM_DIR),--alisim-dir "$(ALISIM_DIR)",) \
-	  $(if $(filter 1,$(COPY_BUILDS)),--copy-builds,)
+	  $(if $(filter 1,$(ALL_BUILDS)),--all-builds,) \
+	  $(if $(filter 1,$(SYMLINK_BUILDS)),--symlink-builds,)
 
-# Print every AliSimulator sidecar registered in ../alisimulator/sidecars/.
+# Print the auto-loaded firmware and every sidecar in ../alisimulator/.
 alisim-list:
 	python3 tools/sync_alisim_sidecars.py --list
 
-# Launch AliSimulator's interactive TV GUI with all builds & sidecars populated.
+# Launch the standalone ../alisimulator/ TV GUI (auto-loads latest firmware
+# from ../alisimulator/dumps/LATEST.txt unless ABS=... is given).
 alisim-gui:
-	@src="$$(./tools/resolve_alisim.sh)" || exit 1; \
-	  app_dir="$$(dirname "$$src")"; \
-	  python3 tools/sync_alisim_sidecars.py --alisim-dir "$$app_dir"; \
-	  img="$(ABS)"; \
-	  if [ -z "$$img" ]; then \
-	    img="$$(ls -1 builds/*/firmware_*.abs 2>/dev/null | sort | tail -n 1)"; \
-	  fi; \
-	  [ -n "$$img" ] || img="build/ali_m3510c_fw.abs"; \
-	  exec python3 "$$src/tv_gui.py" "$$img"
+	python3 tools/sync_alisim_sidecars.py --quiet
+	exec python3 ../alisimulator/run_tv.py $(if $(ABS),"$(ABS)",)
 
-# Verify every archived numbered 4 MiB build and ../alisimulator/sidecars/.
+# Verify every archived numbered 4 MiB build and standalone ../alisimulator/.
 builds-verify:
 	python3 tools/archive_build.py --verify
 
@@ -211,9 +207,12 @@ check:
 	@python3 -m py_compile tools/pack_fw.py tools/repack_ali_abs.py tools/gen_alisim_sidecar.py \
 	  tools/sync_alisim_sidecars.py tools/archive_build.py tools/verify_image.py \
 	  tools/gen_font.py tools/symbols.py tools/alisim_boot.py \
-	  tools/alisim_full_check.py tests/test_linker_guards.py && \
-	  echo "check: python tools compile"
-	@bash -n tools/build_llvm.sh tools/full_pipeline.sh tools/resolve_alisim.sh && \
+	  tools/alisim_full_check.py tests/test_linker_guards.py \
+	  ../alisimulator/run_tv.py ../alisimulator/src/dump_catalog.py \
+	  ../alisimulator/src/tv_gui.py ../alisimulator/src/gui_simulator.py && \
+	  echo "check: python tools and alisimulator launchers compile"
+	@bash -n tools/build_llvm.sh tools/full_pipeline.sh tools/resolve_alisim.sh \
+	  ../alisimulator/run_tv.sh ../alisimulator/run_debugger.sh && \
 	  sh -n tools/setup_toolchain.sh && echo "check: shell scripts valid"
 	@python3 tools/pack_fw.py --selftest
 	@python3 tools/repack_ali_abs.py --selftest
