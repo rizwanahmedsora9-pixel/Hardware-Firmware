@@ -1,7 +1,0 @@
-# Decoder interception and handover
-
-**VERIFIED:** `source_refs/simulator.py:5481-5569,5699-5963` scans known function signatures and calls `_hook_lzma`. It checks signature and ABI, reads guest input, uses Python `lzma.LZMADecompressor` for the observed old SDK LZMA path, writes output directly through shared `_ram_view`, updates done pointer, V0 and PC=RA, and records `lzma_decodes`. It explicitly returns without HLE if disabled, stepping/full-code-hook active, a nearby breakpoint is present, or checks fail. It implements other SDK/LZO paths too. Therefore the observed successful interception is **not MIPS instruction execution of the decoder**.
-
-**VERIFIED:** `lzma_handover_final.csv` contains six observed hook records, one per operation per CRC mode; `phase3/*_device_result.json` includes before/after registers and stack words. Input-size argument `0x02000000` is not stream length. Independent FORMAT_ALONE file decode to EOF establishes raw lengths 2,728,692 / 546 / 72,208 and byte-for-byte guest input match in those runs. Outputs hash equally between modes.
-
-**VERIFIED:** Entry at `0x80000200` was subsequently observed by guest callback in separate startup runs. PC after decoder hook is the decoder RA `0x810050e0`, not the maincode entry. Data outputs' subsequent consumption and exact guest caller instruction addresses remain **UNKNOWN**. The source supports a guest fallback if HLE is not taken, but actual successful native decompressor execution for these three streams was **NOT TESTED**, so native decompressor completion is UNKNOWN.

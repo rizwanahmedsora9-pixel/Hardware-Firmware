@@ -1,4 +1,0 @@
-  File "/home/user/Hardware-Firmware/analysis_output/final/post_zero_probe.py", line 36
-    (out/(name+'_post_zero'.json')).write_text(json.dumps(state,indent=2)+'\n');(out/(name+'_post_zero'.log')).write_text('\n'.join(logs))
-                                                                            ^
-SyntaxError: unexpected character after line continuation character

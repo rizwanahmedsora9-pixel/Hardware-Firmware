@@ -1,5 +1,0 @@
-address,use,evidence,status
-0xb8006300,layer 0 control; simulator forces bit 0,source_refs/chips/c3503.py:150-167; phase3/display_initialization_trace.csv,VERIFIED simulator
-0xb8006304,first region-head address,source_refs/gma_capture.py:1-20,VERIFIED simulator
-0xb800a004,GE command,source_refs/simulator.py:2350-2394,VERIFIED simulator
-0xb800a008,GE completion status,source_refs/simulator.py:2350-2371,VERIFIED simulator

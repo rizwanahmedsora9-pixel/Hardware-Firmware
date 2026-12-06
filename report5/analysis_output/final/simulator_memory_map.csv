@@ -1,6 +1,0 @@
-region,address,extent,evidence,status
-RAM shared aliases,0x00000000 / 0x80000000 / 0xa0000000,model-dependent,source_refs/simulator.py:539-545,VERIFIED source
-boot SRAM physical / KSEG0 / KSEG1,0x1fe00000 / 0x9fe00000 / 0xbfe00000,0x100000,"source_refs/chips/m3821.py:59-62,568-582",VERIFIED source
-boot copy destination,0x9fe00000,0x60000,source_refs/chips/m3821.py:597-609,VERIFIED source
-flash window,0xafc00000,model mirrored,source_refs/simulator.py _map_flash_mirror; phase3,VERIFIED simulator
-MMIO,0xb8000000,model ranges,source_refs/simulator.py:555-623,VERIFIED source

@@ -1,4 +1,0 @@
-stream,aligned_words,word_mips_kseg0_or_1_range,most_common_word_le,most_common_word_count,aligned_16byte_blocks,most_common_16byte_block,most_common_block_count,qualification
-maincode,2443334,746343,0x00000000,96164,610833,00000000000000000000000000000000,7956,numeric byte-pattern candidates only; no pointer or record semantics established
-commondata,3444,14,0xffffffff,3096,861,ffffffffffffffffffffffffffffffff,761,numeric byte-pattern candidates only; no pointer or record semantics established
-osd_string_nested,110915,12516,0x20006500,1196,27728,0020004300680061006e006e0065006c,16,numeric byte-pattern candidates only; no pointer or record semantics established

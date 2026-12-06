@@ -1,7 +1,7 @@
 /* Infrared remote input: SoC IR receiver (M6303 IRC) + NEC GPIO decoder.
  *
  * Primary path -- the M6303 IRC block at 0xB8018100 [verified against
- * AliSimulator's model, docs/VERIFICATION-ALISIMULATOR.md]:
+ * AliSimulator's model, docs/verification/VERIFICATION-ALISIMULATOR.md]:
  *   0xB8018101  IR_REG_STATUS     RLC FIFO byte count (0 = empty)
  *   0xB8018108  IR_REG_SCANCODE   RLC data, read-to-pop
  *   0xB8018107  IR_REG_ACK        interrupt status, write-1-to-clear

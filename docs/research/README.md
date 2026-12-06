@@ -12,3 +12,6 @@ questions with the experiment that closes each, and dated sources. Claims are ta
 **Rule for every study:** binaries are analysed, hashed and described — but not redistributed when
 they contain licensed key material (HDCP/DRM) or third-party user data. Keep the evidence
 reproducible (`scripts/analyze_abs.py`) and the dumps out of git.
+
+For the closed AliSimulator C3503C/M3510C execution-trace investigation (Reports 1–5), see
+[`investigations/alisimulator/`](../../investigations/alisimulator/README.md).

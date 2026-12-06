@@ -1,27 +1,50 @@
 # .gitignore — Hardware-Firmware repository
-
-# Root level: prevent build products, caches, and user-specific configs
-# from leaking into the repository.
 #
-# Note: sub-directory .gitignore files (e.g. ali_m3510c_fw/.gitignore)
-# handle their own specific build outputs.
+# Sub-directory .gitignore files (e.g. ali_m3510c_fw/.gitignore) handle their
+# own build outputs. Tracked documentation images and verified investigation
+# evidence files are explicitly un-ignored below so `git status` and
+# `git ls-files -c -i --exclude-standard` stay clean.
 
-# Build products and artifacts (root)
+# Build products and artifacts
 build/
 *.o
 *.d
 *.elf
 *.map
 *.bin
-# ...except the released firmware payload: 154 KB, the file that was booted and
-# verified in AliSimulator, so it can be linked and re-downloaded directly.
-!ali_m3510c_fw/dist/*.bin
+!ali_m3510c_fw/dist/ali_m3510c_fw.bin
 *.pgm
+
+# Generated screenshots (keep tracked docs & investigation evidence PNGs)
 *.png
 *.jpg
 *.jpeg
+!ali_m3510c_fw/docs/images/*.png
+!investigations/alisimulator/report5/**/*.png
 
-# Python caches (root and subdirectories)
+# Logs (keep tracked chat-log artifacts & verified investigation evidence logs)
+*.log
+*.out
+*.err
+!docs/chat-log/artifacts/*.log
+!investigations/alisimulator/report5/**/*.log
+
+# Build output directories, except committed release payloads
+dist/*
+!dist/.gitkeep
+ali_m3510c_fw/dist/*
+!ali_m3510c_fw/dist/ali_m3510c_fw.bin
+!ali_m3510c_fw/dist/FIRMWARE.BIN
+!ali_m3510c_fw/dist/ali_m3510c_fw_local.zip
+!ali_m3510c_fw/dist/README.txt
+
+# Local flash dumps and reassembled archives (> 5 MB rule, AGENTS.md Rule 4)
+original_dump.bin
+full_4mb_flash.bin
+report5.zip
+investigations/alisimulator/report5.zip
+
+# Python caches
 __pycache__/
 *.pyc
 *.pyo
@@ -58,35 +81,8 @@ target/
 *.bak
 *.tmp
 
-# Git credentials / sensitive paths (already excluded by Arena, but listed for safety)
+# Git credentials / sensitive paths
 .git/config
 .git/credentials
 .git-credentials
 .netrc
-
-# Chat-log artifacts (already in .git/info/exclude or ignored by convention)
-docs/chat-log/artifacts/
-
-# Build output directories, except the released firmware payload.  A directory
-# cannot be un-ignored from the outside, so ignore its contents instead: the
-# 154 KB ali_m3510c_fw.bin is the exact file booted and verified in AliSimulator
-# and is meant to be linked and re-downloaded; the 4 MiB chip image stays out.
-dist/*
-!dist/.gitkeep
-ali_m3510c_fw/dist/*
-!ali_m3510c_fw/dist/ali_m3510c_fw.bin
-!ali_m3510c_fw/dist/FIRMWARE.BIN
-!ali_m3510c_fw/dist/ali_m3510c_fw_local.zip
-!ali_m3510c_fw/dist/README.txt
-
-# Original dump and flash bins (already in ali_m3510c_fw/.gitignore, listed here too)
-original_dump.bin
-full_4mb_flash.bin
-
-# Research artifacts
-docs/research/super-golden-lazer-h27/artifacts/
-
-# Logs
-*.log
-*.out
-*.err

@@ -75,7 +75,7 @@ verify:
 # The .abs is a real 4 MiB ALi NCRC container: the supplied dump's bootloader,
 # chunks and layout, with OUR maincode recompressed into its allocation. It is
 # the artefact AliSimulator's boot ROM/bootloader can boot natively.
-ABS_DUMP ?= ../dump202611220912.abs
+ABS_DUMP ?= ../vendor/dump202611220912.abs
 
 abs: build/llvm/ali_m3510c_fw.bin
 	@test -f $(ABS_DUMP) || { echo "error: no dump at $(ABS_DUMP) (set ABS_DUMP=...)"; exit 1; }

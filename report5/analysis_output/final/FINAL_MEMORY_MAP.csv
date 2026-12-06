@@ -1,9 +1,0 @@
-region,range_or_address,classification,evidence
-vendor ROM file,0..0x400000 exclusive,VERIFIED,hashes.txt
-vendor maincode output,0x80000200..0x80952318 exclusive,VERIFIED host HLE output,phase3/lzma_operations.csv
-vendor zero-store callback addresses,0x80952318..0x80d4b278 exclusive,"VERIFIED callbacks, reconstructed range",phase4/strict_zero_fill.json
-vendor commondata output,0x80d89000 + 13778,VERIFIED host HLE output,phase3/lzma_operations.csv
-vendor nested output,0x8113f000 + 443660,VERIFIED host HLE output,phase3/lzma_operations.csv
-sampled display bitmap physical,0x018dea80,VERIFIED later emulator capture only,phase3/strict_device_result.json
-custom SDK DMA allocation,0x81c00000..0x82000000 exclusive,VERIFIED project linker choice,ali_m3510c_fw/linker.ld:8-12
-vendor BSS / task stacks,UNKNOWN,UNKNOWN,no vendor ELF section map

@@ -3,13 +3,13 @@
 #
 #   ./tools/full_pipeline.sh                 # everything (needs ALISIM_SRC for stage 7)
 #   ./tools/full_pipeline.sh --skip-alisim   # stop after packaging (no vendor emulator)
-#   ./tools/full_pipeline.sh --dump ../dump202611220912.abs
+#   ./tools/full_pipeline.sh --dump ../vendor/dump202611220912.abs
 #
 # Stages, in order, each one a gate: a failure stops the run.
 #
 #   1  check    every translation unit compiles clean (host gcc, -Werror), no
 #               libc in target sources, tools valid Python, packer self-tests
-#   2  test     10 host unit suites (db demux ir si int64 libc usb sat2ip osd menu)
+#   2  test     11 host unit suites (db demux ir si int64 libc usb sat2ip osd menu flash_bounds)
 #   3  build    LLVM build (clang 22 + lld): 0 warnings; entry, layout, codegen
 #               and flash fit verified statically (tools/verify_image.py)
 #   4  entries  every entry point the box needs is really in the symbol table:
@@ -26,7 +26,7 @@ set -uo pipefail
 FW=$(cd "$(dirname "$0")/.." && pwd)      # ali_m3510c_fw/
 ROOT=$(dirname "$FW")
 BUILD=$FW/build
-DUMP=${DUMP:-$ROOT/dump202611220912.abs}
+DUMP=${DUMP:-$ROOT/vendor/dump202611220912.abs}
 SKIP_ALISIM=0
 ONLY=""
 while [ $# -gt 0 ]; do

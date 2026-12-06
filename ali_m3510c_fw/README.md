@@ -18,7 +18,7 @@ make sim                   # boot it in the browser simulator: http://127.0.0.1:
 make sim-check             # headless: Stage 1-4 boot/MENU/sub-menu/EXIT + LED assertions
 
 make check                 # every source, host gcc, -Wall -Wextra -Werror
-make test                  # 10 host unit suites (+ osd, menu)
+make test                  # 11 host unit suites (+ osd, menu, flash_bounds)
 make preview               # render the OSD to build/preview-*.{pgm,png}
 
 make                       # same firmware with a gcc mipsel toolchain
@@ -26,29 +26,31 @@ make ota                   # build/FIRMWARE.BIN for the USB upgrade path
 make flash                 # requires a compatible flat-layout base; rejects NCRC dumps
 ```
 
-The LLVM build is verified end to end — **28 objects, zero warnings; 154 814-byte
-image; entry at `0x80000200`; `.dma_buffers` at `0x81C00000`; 1405 `jal`, 0
-floating-point instructions**. Details and the five defects the LLVM toolchain
-exposed: `docs/BUILD.md`.
+The LLVM build is verified end to end — **28 objects, zero warnings; entry at
+`0x80000200`; `.dma_buffers` at `0x81C00000`; 0 floating-point instructions**
+(image size varies slightly by Clang version: `154,814` bytes with clang 22.1.8
+in the pipeline verification doc, `152,190` bytes with zig cc / clang 20.1.2 in
+the Phase 4 audit log). Details and the five defects the LLVM toolchain exposed:
+[`docs/BUILD.md`](docs/BUILD.md).
 
 ## One command, seven gates
 
 ```sh
 export ALISIM_SRC=/path/to/AliSimulator_Repacked_Remote_App/src
-make full          # or ./tools/full_pipeline.sh
+make full          # or ./tools/full_pipeline.sh (defaults to ../vendor/dump202611220912.abs)
 ```
 
 | # | gate | what it establishes |
 |---|---|---|
 | 1 | `make check` | every source compiles clean, no libc in target code, tools valid, packer self-tests |
-| 2 | `make test` | 10 host suites (db, demux, ir, si, int64, libc, usb, sat2ip, osd, menu) |
+| 2 | `make test` | 11 host suites (db, demux, ir, si, int64, libc, usb, sat2ip, osd, menu, flash_bounds) |
 | 3 | LLVM build | 0 warnings; entry, layout, codegen and flash fit verified statically |
 | 4 | entry points | `_start`, `main`, every cooperative task and HAL entry is really in the image |
 | 5 | in-repo simulator | boots, draws, answers the remote, drives the CH455 panel |
 | 6 | packaging | OTA container + a real 4 MiB ALi NCRC `.abs` with our maincode |
 | 7 | AliSimulator | the `.abs` boots through the vendor boot ROM/bootloader with CRC strict; a NEC script drives MENU/DOWN/UP/OK/EXIT/EXIT; display, UART, flash and front-panel sidecars are recorded |
 
-`docs/VERIFICATION-PIPELINE-2026-12-05.md` records the latest run in full, with
+[`docs/verification/VERIFICATION-PIPELINE-2026-12-05.md`](docs/verification/VERIFICATION-PIPELINE-2026-12-05.md) records the latest run in full, with
 hashes and captures, including the
 two defects it found: the in-repo simulator still answering the retired OSD
 registers, and a firmware bug that made the remote dead after the first key
@@ -86,7 +88,7 @@ dump are *not the same*.
 
 `make flash` requires a 4 MiB base whose on-flash layout is independently known
 to match this tool's flat partition map. `pack_fw.py` refuses ALi NCRC chunked
-images: the supplied `dump202611220912.abs` has `blcommondata` at `0x020000`,
+images: the supplied `../vendor/dump202611220912.abs` has `blcommondata` at `0x020000`,
 `commondata` at `0x021000`, and a vendor `maincode` chunk at `0x022000`, so a flat
 payload at `0x020000` would overwrite live metadata/data. Preserving the first
 128 KiB alone does not make a reflash safe. See `docs/BRINGUP.md` §3; do not write
@@ -113,14 +115,15 @@ app/               flash_db (shared data contract), si_parser, sat_tp_scan,
                    usb_db_backup, usb_ota_upgrade, wifi_setup_ui, menu_engine
                    (depth-8 UI screen stack, non-blocking scan/ping/Wi-Fi/OTA)
 net/               lwIP glue contract + SAT>IP (SSDP/RTSP/RTP) server
-tools/             build_llvm.sh (clang+LLD build), verify_image.py (static
-                   checks), pack_fw.py (4 MiB + OTA images), gen_font.py,
-                   setup_toolchain.sh
-tests/             host unit tests and the OSD preview renderer
+tools/             build_llvm.sh, verify_image.py, pack_fw.py, repack_ali_abs.py,
+                   alisim_boot.py, alisim_full_check.py, full_pipeline.sh,
+                   gen_font.py, symbols.py, setup_toolchain.sh
+tests/             11 host unit suites, OTA file validator, linker guard tests, OSD preview
 sim/               MIPS32 interpreter + machine model + browser UI (no vendor code)
-docs/BUILD.md      the LLVM build: exact commands, layout, deviations
-docs/SIMULATOR.md  what the simulator proves, and what it does not
-docs/BRINGUP.md    verified vs unverified, bench checklist, recovery
+dist/              prebuilt custom payloads: raw ali_m3510c_fw.bin (154,446 B),
+                   ALIFW01 FIRMWARE.BIN (154,482 B), local simulator zip
+downloads/         prebuilt 4 MiB AliSimulator-tested NCRC image (firmware.abs)
+docs/              indexed in docs/README.md (architecture guides, verification/, images/)
 ```
 
 ## What it looks like
@@ -129,7 +132,7 @@ Rendered from the real drawing code on a PC (`make preview`), not mock-ups:
 
 | | |
 |---|---|
-| ![menu](docs/osd-menu.png) | ![banner](docs/osd-banner.png) |
+| ![menu](docs/images/osd-menu.png) | ![banner](docs/images/osd-banner.png) |
 | Main menu, generated 8×16 font | Channel banner with lock, SNR and EPG |
 
 ## Design notes worth knowing
@@ -155,19 +158,21 @@ Rendered from the real drawing code on a PC (`make preview`), not mock-ups:
 
 ## Status
 
-**Builds and links, verified statically.** clang 22 → ld.lld with the specified
-flags produces a 154 190-byte MIPS32r2 image: entry `0x80000200`, `.text` at the
-required origin, `.dma_buffers` at `0x81C00000`, zero floating-point instructions,
-every jump target in-image, no undefined symbols. `docs/BUILD.md` has the exact
-commands and the measured layout.
+**Builds and links, verified statically.** `tools/build_llvm.sh` (clang → ld.lld)
+with the specified MIPS32r2 o32 soft-float flags produces a flat image (`154,190`–`154,814` B
+with clang 22.1.8; `152,190` B with clang 20.1.2 in Phase 4): entry `0x80000200`,
+`.text` at the required origin, `.dma_buffers` at `0x81C00000`, zero floating-point
+instructions, every jump target in-image, no undefined symbols.
+[`docs/BUILD.md`](docs/BUILD.md) has the exact commands and the measured layout.
 
 **Runs, in the simulator.** Boots to the task loop, draws its banner and menu,
 answers the remote, writes and re-reads its database through the emulated SPI NOR.
-`docs/SIMULATOR.md` explains exactly what that does and does not establish.
+[`docs/SIMULATOR.md`](docs/SIMULATOR.md) explains exactly what that does and does not establish.
 
 Working and tested on the host: database, PSI/SI/EIT, demux, DiSEqC framing, NEC
 IR, 64-bit runtime helpers, the formatter, USB backup/upgrade logic, SAT>IP
-protocol, OSD primitives/widgets, CH455 segments, menu navigation/PIN/confirm. Ten suites, all passing; writing them found a real
+protocol, OSD primitives/widgets, CH455 segments, menu navigation/PIN/confirm,
+and flash range/overflow bounds. **Eleven** suites, all passing; writing them found a real
 `running_status` decode bug and a 64-bit division gap that only shows up when the
 image is linked.
 
