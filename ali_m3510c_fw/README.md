@@ -134,6 +134,10 @@ Rendered from the real drawing code on a PC (`make preview`), not mock-ups:
 | ![menu](docs/images/osd-menu.png) | ![banner](docs/images/osd-banner.png) |
 | Main menu, generated 8×16 font | Channel banner with lock, SNR and EPG |
 
+AliSimulator preview of the widened menu, fitted to the centred 4:3 PAL picture:
+
+![AliSimulator menu auto-fit](docs/images/alisim-menu-autofit-2026-12-06.png)
+
 ## Design notes worth knowing
 
 * **Two CRCs, on purpose.** The database uses IEEE 802.3 CRC32 (zlib-compatible,

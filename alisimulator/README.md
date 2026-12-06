@@ -105,6 +105,9 @@ make -C ali_m3510c_fw alisim-gui    # sync and launch run_tv.py
   `repacked.abs.json`) are also selectable directly from the **`JSON:`**
   dropdown. Remote keys clicked during boot are held until the sidecar's
   firmware-ready marker is seen, rather than being silently consumed too early.
+  PAL 720x576 screens are centred and fitted to the 1280x720 preview using
+  their declared 4:3 display aspect, so the whole menu is visible without
+  stretching it.
 
 ---
 
@@ -112,7 +115,7 @@ make -C ali_m3510c_fw alisim-gui    # sync and launch run_tv.py
 
 Extracted from `vendor/AliSimulator_Repacked_Remote_App_Source.zip` (omitting
 1,755 historical regression files under upstream `tests/`; the vendor ZIP itself
-is kept untouched). Only **3 source files** are patched in `src/`:
+is kept untouched). Only **4 source files** are patched in `src/`:
 
 1. **`src/dump_catalog.py`**
    - Skip dotfiles (such as `.managed_sidecars.json`) when walking `dumps/`.
@@ -133,5 +136,8 @@ is kept untouched). Only **3 source files** are patched in `src/`:
 3. **`src/gui_simulator.py`** (CRLF line endings preserved)
    - Changed default no-arg image in `main()` from `"dump.bin"` to
      `dump_catalog.default_dump("dump.bin")`.
+4. **`src/gma_capture.py`**
+   - Added `fit_to_canvas()` to scale a sidecar-declared native display raster
+     into the TV preview while preserving its display aspect and centring it.
 
 Optional C++ speedup backend sources are in `cpp/` — see [`UPSTREAM_README.md`](UPSTREAM_README.md).

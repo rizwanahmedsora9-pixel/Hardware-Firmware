@@ -1,0 +1,192 @@
+{
+  "stages": [
+    {
+      "name": "entry-points (ELF)",
+      "ok": true,
+      "detail": "e_entry=0x80000200 _start=0x80000200 main=0x80000250 first insn=0x40806000"
+    },
+    {
+      "name": "AliSimulator sidecar (.abs.json)",
+      "ok": true,
+      "detail": "source=adjacent ir_coding=nec vkeys=34 names=36 schema_problems=0"
+    },
+    {
+      "name": "native guest entry execution",
+      "ok": true,
+      "detail": "PC=0x80000200 guest payload matches flat=True"
+    },
+    {
+      "name": ".abs native boot",
+      "ok": true,
+      "detail": "family=C3503 variant=0xC000 crc_strict=True insns=20,000,000"
+    },
+    {
+      "name": "remote script (.abs)",
+      "ok": true,
+      "detail": "6/6 NEC keys consumed (6/6 via press_key, 6/6 display redraws)"
+    },
+    {
+      "name": "nonzero final PC (.abs)",
+      "ok": true,
+      "detail": "PC=0x80003D74 after the run"
+    },
+    {
+      "name": "flash -> maincode decompression",
+      "ok": true,
+      "detail": "bootloader decompressed 1 chunk(s); load address(es) ['0x80000200']"
+    },
+    {
+      "name": "packed payload identity",
+      "ok": true,
+      "detail": "maincode decompresses to 154,874 bytes; starts with the 154,862-byte build (byte-identical)"
+    },
+    {
+      "name": "flat boot (load-address)",
+      "ok": true,
+      "detail": "payload 154862 bytes at 0x80000200, insns=10,000,000"
+    }
+  ],
+  "sidecars": [
+    {
+      "name": "display",
+      "state": "OK",
+      "detail": "117,638 px opaque in the framebuffer, 117,638 px in the display-engine capture"
+    },
+    {
+      "name": "uart",
+      "state": "OK",
+      "detail": "819 chars, banner seen"
+    },
+    {
+      "name": "flash",
+      "state": "WARN",
+      "detail": "JEDEC/controller mapping unverified on silicon; 11 init lines, 2 continuing after a failure"
+    },
+    {
+      "name": "front-panel",
+      "state": "WARN",
+      "detail": "no CH455 state"
+    },
+    {
+      "name": "display",
+      "state": "OK",
+      "detail": "flat: 117,638 px opaque, 117,638 px display"
+    }
+  ],
+  "images": {
+    "abs": {
+      "path": "build/ali_m3510c_fw.abs",
+      "bytes": 4194304,
+      "family": "C3503",
+      "variant": 49152,
+      "booted": true
+    },
+    "flat": {
+      "path": "build/llvm/ali_m3510c_fw.bin",
+      "bytes": 154862,
+      "booted": true,
+      "pc": "0x80003D74"
+    }
+  },
+  "shots": [
+    {
+      "stage": "abs-boot",
+      "opaque": 117638,
+      "display_nonblack": 117638
+    },
+    {
+      "stage": "abs-01-09",
+      "key": "MENU",
+      "scancode": "0x09",
+      "method": "press_key",
+      "consumed": true,
+      "opaque": 287163,
+      "display_nonblack": 287163,
+      "changed_display_px": 274855
+    },
+    {
+      "stage": "abs-02-19",
+      "key": "DOWN",
+      "scancode": "0x19",
+      "method": "press_key",
+      "consumed": true,
+      "opaque": 287163,
+      "display_nonblack": 287163,
+      "changed_display_px": 75292
+    },
+    {
+      "stage": "abs-03-40",
+      "key": "UP",
+      "scancode": "0x40",
+      "method": "press_key",
+      "consumed": true,
+      "opaque": 287163,
+      "display_nonblack": 287163,
+      "changed_display_px": 75292
+    },
+    {
+      "stage": "abs-04-44",
+      "key": "OK",
+      "scancode": "0x44",
+      "method": "press_key",
+      "consumed": true,
+      "opaque": 287163,
+      "display_nonblack": 287163,
+      "changed_display_px": 162509
+    },
+    {
+      "stage": "abs-05-45",
+      "key": "EXIT",
+      "scancode": "0x45",
+      "method": "press_key",
+      "consumed": true,
+      "opaque": 287163,
+      "display_nonblack": 287163,
+      "changed_display_px": 162509
+    },
+    {
+      "stage": "abs-06-45",
+      "key": "EXIT",
+      "scancode": "0x45",
+      "method": "press_key",
+      "consumed": true,
+      "opaque": 117638,
+      "display_nonblack": 117638,
+      "changed_display_px": 274855
+    }
+  ],
+  "entry": {
+    "entry": 2147484160,
+    "has_start": true,
+    "has_main": true,
+    "start_addr": 2147484160,
+    "main_addr": 2147484240,
+    "first_insn": 1082155008,
+    "text_addr": 2147484160
+  },
+  "alisim_sidecar": {
+    "path": "build/ali_m3510c_fw.abs.json",
+    "loaded": true,
+    "source": "adjacent",
+    "ir_coding": "nec",
+    "c3503_default": false,
+    "vkeys": 34,
+    "button_names": 36,
+    "problems": []
+  },
+  "native_entry_execution": {
+    "pc": "0x80000200",
+    "sp": "0x81021540",
+    "ra": "0x81001BC8",
+    "first_bytes": "00608040",
+    "estimated_instructions": 7936942,
+    "guest_sha256": "4d6c28293b2fda86c627a1b3010c6c2f4d43597236d368e1706482138972abc1",
+    "expected_sha256": "4d6c28293b2fda86c627a1b3010c6c2f4d43597236d368e1706482138972abc1",
+    "matches_flat": true
+  },
+  "packed": {
+    "application_bytes": 154874,
+    "built_bytes": 154862,
+    "identical": true
+  }
+}

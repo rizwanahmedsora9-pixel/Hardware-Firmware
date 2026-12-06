@@ -1,0 +1,61 @@
+{
+  "seq": 2,
+  "seq_str": "0002",
+  "created_utc": "2026-12-06T08:33:42Z",
+  "label": "TV preview fit and wider menu",
+  "abs_filename": "firmware_0002.abs",
+  "alisim_sidecar": "firmware_0002.abs.json",
+  "abs_bytes": 4194304,
+  "abs_sha256": "8fc1aaea951ed767ac430c701f1668c15a370e48b54e7d7db903a4852436da40",
+  "container": "ALi NCRC 4 MiB (simulator/research only \u2014 do not flash)",
+  "git": {
+    "branch": "arena/4f9ef0fe-hardware-firmware",
+    "commit": "182c937",
+    "firmware_dirty": true
+  },
+  "repack": {
+    "size": 4194304,
+    "sha256": "8fc1aaea951ed767ac430c701f1668c15a370e48b54e7d7db903a4852436da40",
+    "maincode_offset": 139264,
+    "maincode_span": 2764800,
+    "maincode_length": 57241,
+    "compressed_bytes": 57129,
+    "uncompressed_bytes": 154874,
+    "firmware_bytes": 154862,
+    "crc32_mpeg2": "0x8B787514",
+    "firmware_sha256": "4d6c28293b2fda86c627a1b3010c6c2f4d43597236d368e1706482138972abc1",
+    "application_sha256": "839f556aed3333129b750ee4236a51fe0a4bbb222539a75fe73320031d34d24e",
+    "alisimulator_c3503c_marker_added": true,
+    "dump_sha256": "469a1f0be5600b3bd69962105c54774256607d3cd6268993ccbb1812e39b00f6"
+  },
+  "alisim": {
+    "recorded_utc": "2026-12-06T08:34:18Z",
+    "ok": true,
+    "stages_passed": 9,
+    "stages_total": 9,
+    "keys_summary": "6/6 keys",
+    "family": "C3503",
+    "variant": "0xC000",
+    "entry_matches_flat": true,
+    "boot_display_nonblack_px": 117638,
+    "sidecars": {
+      "display": "OK",
+      "uart": "OK",
+      "flash": "WARN",
+      "front-panel": "WARN"
+    },
+    "files": {
+      "report": "alisim-report.json",
+      "uart_log": "alisim-uart.log",
+      "screens": [
+        "screens/abs-00-boot-display.png",
+        "screens/abs-01-09-display.png",
+        "screens/abs-02-19-display.png",
+        "screens/abs-03-40-display.png",
+        "screens/abs-04-44-display.png",
+        "screens/abs-05-45-display.png",
+        "screens/abs-06-45-display.png"
+      ]
+    }
+  }
+}

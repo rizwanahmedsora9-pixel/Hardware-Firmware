@@ -53,9 +53,9 @@
 #endif
 
 /* --- geometry (pixels, 720x576 PAL) --------------------------------------- */
-#define WIN_X               76
+#define WIN_X               48
 #define WIN_Y               64
-#define WIN_W               568
+#define WIN_W               (OSD_W - 2 * WIN_X)
 #define WIN_H               448
 #define ROW_H               38
 #define ROW_GAP             4

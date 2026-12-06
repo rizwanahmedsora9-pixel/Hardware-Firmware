@@ -36,6 +36,9 @@ Top toolbar:
   * C3503 GMA: the C3503 family model preserves layer 0's enable bit. This
     family-scoped simulator policy is end-to-end tested on the HW102/C3503C
     build; other C3503 firmware has only best-effort IR coding.
+  * PAL preview fit: a sidecar-declared 720x576 raster is fitted to the TV
+    preview at its 4:3 display aspect, centred with side bars instead of being
+    shown as a small 1:1 patch in the upper-left corner.
 
 Keyboard: arrows, Enter = OK, Esc / Backspace = EXIT, Menu key or M = MENU,
 I = INFO, 0-9, PgUp / PgDn = CH+ / CH-, +/- = VOL, F1-F4 = red / green / yellow / blue.
@@ -87,6 +90,7 @@ import numpy as np
 
 import chips
 import dump_catalog
+import gma_capture
 import hw102_workaround
 import ir_remote
 from front_panel import SEG_POLYS, make_panel
@@ -582,13 +586,15 @@ class TvGui:
             profile_device = sidecar_profile.get("device") or {}
             profile_simulator = sidecar_profile.get("simulator") or {}
             remote_ready_text = profile_simulator.get("remoteReadyText")
+            native_resolution = profile_simulator.get("nativeResolution")
+            display_aspect = profile_simulator.get("displayAspect")
+            custom_firmware = "custom firmware" in str(profile_device.get("model", "")).lower()
             if not isinstance(remote_ready_text, str) or not remote_ready_text:
-                # Backward-compatible readiness gate for existing sidecars.
-                remote_ready_text = (
-                    "[boot] init complete"
-                    if "custom firmware" in str(profile_device.get("model", "")).lower()
-                    else None
-                )
+                # Backward-compatible metadata defaults for existing sidecars.
+                remote_ready_text = "[boot] init complete" if custom_firmware else None
+            if custom_firmware:
+                native_resolution = native_resolution or (720, 576)
+                display_aspect = display_aspect or (4, 3)
             if self.signal_var.get():
                 sim.set_signal(True)
                 sim.attach_mux()
@@ -640,7 +646,9 @@ class TvGui:
                 try:
                     if key == "__save__":
                         path = os.path.abspath(f"tv_{time.strftime('%H%M%S')}.png")
-                        sim.capture_screen(path)
+                        rgb = sim.capture_screen()
+                        rgb = gma_capture.fit_to_canvas(rgb, native_resolution, display_aspect)
+                        gma_capture.save_png(path, rgb)
                         note = f"saved {path}"
                     elif isinstance(key, tuple) and key[0] == "__uart__":
                         sim.setUartReceiveData(key[1].encode("latin-1", "replace"))
@@ -689,6 +697,7 @@ class TvGui:
                 shown_ops, shown_at = sim.ge_ops, now
                 try:
                     rgb = sim.capture_screen()
+                    rgb = gma_capture.fit_to_canvas(rgb, native_resolution, display_aspect)
                     self.frame = self._to_ppm(rgb)
                 except Exception as e:
                     note = f"capture: {e}"

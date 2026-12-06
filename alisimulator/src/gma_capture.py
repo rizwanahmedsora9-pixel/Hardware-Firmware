@@ -577,6 +577,50 @@ def _place_rgb_u8(rgb, x0, y0, screen, background):
     return out
 
 
+def fit_to_canvas(rgb, native_resolution, display_aspect=None, background=(0, 0, 0)):
+    """Fit a native output raster into a preview canvas, centred without cropping.
+
+    `native_resolution` is (width, height) for the image at the canvas's
+    upper-left. `display_aspect`, when supplied, corrects non-square source
+    pixels (PAL 720x576 is displayed as 4:3). Nearest-neighbour scaling keeps
+    pixel-font OSD edges crisp; unused canvas space is filled with `background`.
+    """
+    if native_resolution is None:
+        return rgb
+    try:
+        src_w, src_h = (int(native_resolution[0]), int(native_resolution[1]))
+        if display_aspect is None:
+            aspect_w, aspect_h = src_w, src_h
+        else:
+            aspect_w, aspect_h = int(display_aspect[0]), int(display_aspect[1])
+        if src_w <= 0 or src_h <= 0 or aspect_w <= 0 or aspect_h <= 0:
+            return rgb
+        if len(rgb.shape) != 3 or rgb.shape[2] != 3 or src_h > rgb.shape[0] or src_w > rgb.shape[1]:
+            return rgb
+    except (IndexError, TypeError, ValueError):
+        return rgb
+
+    canvas_h, canvas_w = rgb.shape[:2]
+    display_aspect_ratio = aspect_w / aspect_h
+    if canvas_w / canvas_h > display_aspect_ratio:
+        out_h = canvas_h
+        out_w = max(1, round(out_h * display_aspect_ratio))
+    else:
+        out_w = canvas_w
+        out_h = max(1, round(out_w / display_aspect_ratio))
+
+    source = rgb[:src_h, :src_w]
+    rows = np.minimum(np.arange(out_h, dtype=np.int64) * src_h // out_h, src_h - 1)
+    cols = np.minimum(np.arange(out_w, dtype=np.int64) * src_w // out_w, src_w - 1)
+    resized = source[rows[:, None], cols[None, :]]
+    out = np.empty_like(rgb)
+    out[...] = background
+    x = (canvas_w - out_w) // 2
+    y = (canvas_h - out_h) // 2
+    out[y:y + out_h, x:x + out_w] = resized
+    return out
+
+
 def _render_head_on_bg(ram, h, screen, background):
     fmt = h['format']
     converted = h.get('ycbcr') or h.get('matrix') is not None

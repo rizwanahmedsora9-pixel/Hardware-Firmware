@@ -15,6 +15,8 @@ match in `dumps/`) for this custom C3503C firmware:
      `ir_remote.find_key_table(ram)` cannot discover keys automatically.
   3. `simulator.remoteReadyText` — the TV GUI holds remote input until the
      firmware prints its init-complete marker, so startup clicks are not lost.
+  4. `simulator.nativeResolution` and `simulator.displayAspect` — the TV GUI
+     fits the PAL OSD into its preview while preserving the intended 4:3 shape.
 
 Scancodes are parsed directly from `drivers/driver_ir.c` (single source of
 truth) and converted to AliSimulator's 16-bit table code (`ir16`) for standard
@@ -102,7 +104,10 @@ SCHEMA: dict[str, list[str] | None] = {
     ],
     "image": ["kind", "version", "date", "size", "sha1", "layout"],
     "source": ["url", "site", "author", "date", "login", "note"],
-    "simulator": ["boots", "application", "display", "panelText", "remoteReadyText", "note"],
+    "simulator": [
+        "boots", "application", "display", "panelText",
+        "nativeResolution", "displayAspect", "remoteReadyText", "note",
+    ],
     "desc": None,
 }
 
@@ -281,6 +286,8 @@ def build_sidecar(
             "application": True,
             "display": True,
             "panelText": "",
+            "nativeResolution": [720, 576],
+            "displayAspect": [4, 3],
             "remoteReadyText": "[boot] init complete",
             "note": (
                 "Custom freestanding C99 firmware (ali_m3510c_fw). Sets device.irCoding='nec' "
@@ -405,6 +412,8 @@ def build_filename_profile(
             "application": True,
             "display": True,
             "panelText": "",
+            "nativeResolution": [720, 576],
+            "displayAspect": [4, 3],
             "remoteReadyText": "[boot] init complete",
             "note": (
                 f"Auto-matches any 4 MiB C3503C image named {clean_name} when placed in "
@@ -521,6 +530,8 @@ def verify_filename_profile(
     sim = data.get("simulator") if isinstance(data.get("simulator"), dict) else {}
     if sim.get("remoteReadyText") != "[boot] init complete":
         issues.append(f"{sidecar_path.name}: simulator.remoteReadyText must match firmware init marker")
+    if sim.get("nativeResolution") != [720, 576] or sim.get("displayAspect") != [4, 3]:
+        issues.append(f"{sidecar_path.name}: simulator display geometry must be PAL 720x576, 4:3")
     if sim.get("autoMatchFilename") != expected_filename:
         issues.append(
             f"{sidecar_path.name}: simulator.autoMatchFilename="
@@ -609,6 +620,8 @@ def verify_sidecar(
     sim = data.get("simulator") if isinstance(data.get("simulator"), dict) else {}
     if sim.get("remoteReadyText") != "[boot] init complete":
         issues.append(f"{sc_path.name}: simulator.remoteReadyText must match firmware init marker")
+    if sim.get("nativeResolution") != [720, 576] or sim.get("displayAspect") != [4, 3]:
+        issues.append(f"{sc_path.name}: simulator display geometry must be PAL 720x576, 4:3")
     key_table = sim.get("irKeyTable")
     parsed_table: dict[int, int] = {}
     if not isinstance(key_table, dict) or not key_table:
@@ -674,6 +687,8 @@ def selftest() -> int:
         assert sc == root / "sample_0001.abs.json"
         sc_data = json.loads(sc.read_text(encoding="utf-8"))
         assert sc_data["simulator"]["remoteReadyText"] == "[boot] init complete"
+        assert sc_data["simulator"]["nativeResolution"] == [720, 576]
+        assert sc_data["simulator"]["displayAspect"] == [4, 3]
         assert verify_sidecar(img, sc, driver_ir=DEFAULT_DRIVER_IR) == []
 
         # Mutate image -> SHA mismatch caught
