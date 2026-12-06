@@ -42,10 +42,9 @@ Hardware-Firmware/
 ├── ali_m3510c_fw/             # Custom freestanding C99 + MIPS32 assembly DVB-S2 firmware
 │   ├── boot/ os/ drivers/     # Startup crt0.S, runtime (libc_min, osal, int64), HAL drivers
 │   ├── app/ net/              # Receiver UI/DB/SI/EPG/scan/OTA + lwIP glue & SAT>IP server
-│   ├── sim/                   # Lightweight in-repo MIPS32 JS interpreter + browser UI
 │   ├── tests/ tools/          # 11 host unit suites, linker guards, build/pack/verify/pipeline scripts
 │   ├── dist/ downloads/       # Prebuilt custom payload & AliSimulator-tested NCRC .abs image
-│   └── docs/                  # Architecture guides, dated verification/, and OSD/simulator images/
+│   └── docs/                  # Architecture guides, dated verification/, and OSD/AliSimulator captures
 │
 ├── vendor/                    # Read-only third-party reference inputs (original dump + AliSimulator ZIP)
 ├── investigations/            # Closed reverse-engineering & emulator trace studies
@@ -65,9 +64,8 @@ different containers and loaders (`[verified]` SHA-256 computed directly on work
 |---|---|---:|---|---|
 | [`vendor/dump202611220912.abs`](vendor/README.md) | Original supplied 4 MiB ALi C3503C vendor dump (NCRC chunked) | 4,194,304 B | `469a1f0be5600b3b` | Reference dump only |
 | [`vendor/AliSimulator_Repacked_Remote_App_Source.zip`](vendor/README.md) | Supplied AliSimulator emulator source bundle | 5,869,562 B | `ba388543921c849a` | Not firmware |
-| [`ali_m3510c_fw/dist/ali_m3510c_fw.bin`](ali_m3510c_fw/dist/README.txt) | Custom raw maincode payload (no header, load at `0x80000200`) | 154,446 B | `08bed6314909e86f` | No — simulators/tools only |
+| [`ali_m3510c_fw/dist/ali_m3510c_fw.bin`](ali_m3510c_fw/dist/README.txt) | Custom raw maincode payload (no header, load at `0x80000200`) | 154,446 B | `08bed6314909e86f` | No — AliSimulator/tools only |
 | [`ali_m3510c_fw/dist/FIRMWARE.BIN`](ali_m3510c_fw/dist/README.txt) | Custom payload wrapped in 36-byte `ALIFW01` OTA header | 154,482 B | `6df508f224fe7a7d` | No — custom OTA validator only |
-| [`ali_m3510c_fw/dist/ali_m3510c_fw_local.zip`](ali_m3510c_fw/dist/README.txt) | Standalone bundle: `ali_m3510c_fw.bin` + `FIRMWARE.BIN` + in-repo JS simulator | 260,548 B | `f323883552ba2963` | Not firmware |
 | [`ali_m3510c_fw/downloads/firmware.abs`](ali_m3510c_fw/downloads/README.md) | Repacked 4 MiB NCRC image tested in AliSimulator (C3503 `0xC000`) | 4,194,304 B | `d49a0ee929c7ce2c` | **No** — simulator-tested only |
 
 Full SHA-256 hashes are recorded in [`vendor/README.md`](vendor/README.md) and
@@ -85,8 +83,7 @@ make -C ali_m3510c_fw test           # run all 11 host unit suites
 make -C ali_m3510c_fw ota-check      # validate dist/FIRMWARE.BIN via ota_check()/ota_apply()
 make -C ali_m3510c_fw llvm           # cross-build MIPS32r2 ELF/BIN (needs clang/lld or zig cc)
 make -C ali_m3510c_fw verify         # static check of ELF entry, layout, codegen, flash fit
-make -C ali_m3510c_fw sim            # launch in-repo browser simulator (port 8000)
-make -C ali_m3510c_fw full           # 7-gate pipeline (needs ALISIM_SRC for gate 7)
+make -C ali_m3510c_fw full           # 6-gate pipeline (needs ALISIM_SRC for AliSimulator)
 ```
 
 ### Investigation archive verification & reassembly

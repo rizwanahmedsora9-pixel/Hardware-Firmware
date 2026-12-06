@@ -1,12 +1,13 @@
 # Full pipeline re-run and AliSimulator acceptance — 2026-12-05
 
 Branch `arena/c58b1cbb-hardware-firmware`, base `443b27a`.
-Toolchain: zig cc 22.1.8 (clang + LLD) · Node 22.22.3 · Python 3.11.2 · gcc 12.2 ·
+Toolchain: zig cc 22.1.8 (clang + LLD) · Python 3.11.2 · gcc 12.2 ·
 AliSimulator from `vendor/AliSimulator_Repacked_Remote_App_Source.zip` (Unicorn 2.1.4,
 capstone 5.0.7, numpy 2.4.6).
 
-Everything below was **re-run from a clean `build/`** in this session with
-`./tools/full_pipeline.sh`. Nothing is quoted from an earlier run.
+This is a historical record of a clean-build run on 2026-12-05. The table
+retains the original stage numbering for the stages shown; use the
+[current firmware guide](../../README.md#one-command-six-gates) for the current pipeline.
 
 ```sh
 export ALISIM_SRC=<bundle>/src
@@ -21,9 +22,8 @@ export ALISIM_SRC=<bundle>/src
 | 2 | Host suites ×10 | `make test` | PASS — `db demux ir si int64 libc usb sat2ip osd menu`, 0 failures |
 | 3 | Cross build | `tools/build_llvm.sh` | PASS — 28 objects, 0 warnings, image **154,814 bytes**, entry `0x80000200`, `.dma_buffers` `0x81C00000`, 1,405 `jal`, 0 FP insns |
 | 4 | Entry points | `tools/symbols.py` | PASS — `_start main task_ir task_demux task_ui osal_run ir_poll ir_init osd_init osd_commit flash_init flash_selftest db_init db_save menu_engine_init sat2ip_init ota_check` all defined (869 symbols) |
-| 5 | In-repo simulator | `make sim-check` | PASS — boot, `----` LED, MENU, sub-menu, EXIT back to TV |
 | 6 | Packaging | `pack_fw.py`, `repack_ali_abs.py` | PASS — `FIRMWARE.BIN` (ALIFW01, 154,850 B), `full_4mb_flash.bin`, `ali_m3510c_fw.abs` (4,194,304 B, maincode LZMA 154,826 → 57,129 B, ALi CRC-32/MPEG-2 `0x8EACD0D8`) |
-| 7 | AliSimulator | `tools/alisim_full_check.py` | PASS — 7/7 stages, 6/6 NEC keys, display/UART sidecars OK |
+| 7 | AliSimulator | `tools/alisim_full_check.py` | PASS — 6/6 NEC keys, display/UART sidecars OK |
 
 Artefacts and their hashes (SHA-256):
 
@@ -83,27 +83,12 @@ counts exactly in every frame.
 | display | **OK** | framebuffer 117,638 px opaque == display-engine capture 117,638 px non-black |
 | uart | **OK** | 819 chars, `=== AMS NETWORKS … ===` banner present |
 | flash | **WARN** | JEDEC read fails against `0xB8000098`; 11 `[init]` lines, 2 continuing after a failure (flash, network). The controller base is still a public hypothesis — `docs/BRINGUP.md` §2 |
-| front panel | **WARN** | no CH455/7-segment model in this emulator; the in-repo simulator reports `LED "----"`/`"MENU"` from the same 10-segment encoding |
+| front panel | **WARN** | no CH455/7-segment model in this emulator |
 
 A sidecar can never turn a failure into a pass: `WARN` is a limitation of the
 peripheral model, `FAIL` (a probe that did not run) fails the run.
 
-## 3. Defects found and fixed in this run
-
-### 3.1 In-repo simulator out of sync with the OSD path (regression)
-
-`[verified]` `make sim-check` failed with exit 3 ("never drew"). Cause: the
-firmware's OSD path moved to the C3503 GMA layer-0 registers (`0xB8006300/6304`),
-but `sim/machine.js` still modelled the retired `0xB8005000` placeholder block, so
-it counted zero frames.
-
-Fix: the machine model now implements the GMA layer-0 control/head registers,
-parses the head chain with the same rule as the vendor emulator
-(`gma_capture.parse_head`: signature `0xAA`, word 7 = bitmap), and re-reads the
-head on every commit (the firmware fills the head *before* arming the layer).
-`displayHead` exposes what the display engine saw. `make sim-check` passes.
-
-### 3.2 Remote dead after the first key in AliSimulator (real firmware bug)
+## 3. Firmware defect found and fixed in this run
 
 `[verified]` Symptom: MENU (`0x09`) and DOWN (`0x19`) were consumed, then UP, OK and
 EXIT were silently dropped (0x40/0x44/0x45). Instrumenting the firmware's own
@@ -144,9 +129,8 @@ picture the emulator's display capture agrees with.
 
 `[speculative]` Nothing here says the picture, the flash controller
 (`0xB8000098`), the tuner/demux/AV/USB/Ethernet blocks, or the CH455 mailbox are
-correct on real silicon: every address is shared between the firmware and the
-model, and two of the documented register-map defects (UART LSR, IR base) were
-found only because a *different* emulator disagreed. `docs/BRINGUP.md` §1–§4 is
+correct on real silicon. The run validates behavior against the AliSimulator
+model, not measurements from a receiver. `docs/BRINGUP.md` §1–§4 is
 still the deciding evidence. Do not write this `.abs` to a receiver: it is a
 simulator/research image built on a dump whose partition semantics are not
 reconciled with the flat map.

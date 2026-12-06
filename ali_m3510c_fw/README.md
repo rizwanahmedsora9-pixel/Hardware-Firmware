@@ -14,9 +14,6 @@ make llvm                  # LLVM build: build/llvm/ali_m3510c_fw.{elf,bin} + ma
 make llvm-4mb              # ... plus build/llvm/full_4mb_flash.bin
 make verify                # entry point, memory layout, codegen, flash fit
 
-make sim                   # boot it in the browser simulator: http://127.0.0.1:8000/sim/ui.html
-make sim-check             # headless: Stage 1-4 boot/MENU/sub-menu/EXIT + LED assertions
-
 make check                 # every source, host gcc, -Wall -Wextra -Werror
 make test                  # 11 host unit suites (+ osd, menu, flash_bounds)
 make preview               # render the OSD to build/preview-*.{pgm,png}
@@ -33,7 +30,7 @@ in the pipeline verification doc, `152,190` bytes with zig cc / clang 20.1.2 in
 the Phase 4 audit log). Details and the five defects the LLVM toolchain exposed:
 [`docs/BUILD.md`](docs/BUILD.md).
 
-## One command, seven gates
+## One command, six gates
 
 ```sh
 export ALISIM_SRC=/path/to/AliSimulator_Repacked_Remote_App/src
@@ -46,35 +43,14 @@ make full          # or ./tools/full_pipeline.sh (defaults to ../vendor/dump2026
 | 2 | `make test` | 11 host suites (db, demux, ir, si, int64, libc, usb, sat2ip, osd, menu, flash_bounds) |
 | 3 | LLVM build | 0 warnings; entry, layout, codegen and flash fit verified statically |
 | 4 | entry points | `_start`, `main`, every cooperative task and HAL entry is really in the image |
-| 5 | in-repo simulator | boots, draws, answers the remote, drives the CH455 panel |
-| 6 | packaging | OTA container + a real 4 MiB ALi NCRC `.abs` with our maincode |
-| 7 | AliSimulator | the `.abs` boots through the vendor boot ROM/bootloader with CRC strict; a NEC script drives MENU/DOWN/UP/OK/EXIT/EXIT; display, UART, flash and front-panel sidecars are recorded |
+| 5 | packaging | OTA container + a real 4 MiB ALi NCRC `.abs` with our maincode |
+| 6 | AliSimulator | the `.abs` boots through the vendor boot ROM/bootloader with strict CRC; a NEC script drives MENU/DOWN/UP/OK/EXIT/EXIT; display, UART, flash and front-panel sidecars are recorded |
 
-[`docs/verification/VERIFICATION-PIPELINE-2026-12-05.md`](docs/verification/VERIFICATION-PIPELINE-2026-12-05.md) records the latest run in full, with
-hashes and captures, including the
-two defects it found: the in-repo simulator still answering the retired OSD
-registers, and a firmware bug that made the remote dead after the first key
-(the NEC decoder would not accept a frame that followed one without an
-inter-frame idle — AliSimulator delivers none). The second is fixed in
-`drivers/driver_ir.c` and pinned by `tests/host_test_ir.c`.
-
-## Watch it run
-
-`sim/` is a ~450-line MIPS32 interpreter plus a machine model for the handful of
-registers this firmware touches. `make sim` boots `build/llvm/ali_m3510c_fw.bin` —
-the same image the flasher writes, no vendor code and no flash dump — and shows
-the OSD, a live CH455 4-digit 7-segment front panel, the UART log and a working remote in the browser.
-
-![Main menu drawn by the firmware](docs/images/sim-menu.png)
-
-| | |
-|---|---|
-| ![System information](docs/images/sim-info.png) | ![Blind scan](docs/images/sim-scan.png) |
-
-Running it has already paid for itself twice: it found a **boot hang** (the
-millisecond clock discarded its remainder, so `hal_delay_ms()` never expired — a
-dead box on real hardware too) and a **missing `-` flag in `vsnprintf`**. Details,
-including what the simulator does *not* prove: `docs/SIMULATOR.md`.
+See [`../vendor/README.md`](../vendor/README.md) for AliSimulator setup and the
+[dated acceptance report](docs/verification/VERIFICATION-PIPELINE-2026-12-05.md)
+for hashes, captures, and the NEC remote regression fixed in `drivers/driver_ir.c`.
+Run `./tools/full_pipeline.sh --skip-alisim` to build and package without running
+AliSimulator.
 
 ## Read this before flashing
 
@@ -119,9 +95,8 @@ tools/             build_llvm.sh, verify_image.py, pack_fw.py, repack_ali_abs.py
                    alisim_boot.py, alisim_full_check.py, full_pipeline.sh,
                    gen_font.py, symbols.py, setup_toolchain.sh
 tests/             11 host unit suites, OTA file validator, linker guard tests, OSD preview
-sim/               MIPS32 interpreter + machine model + browser UI (no vendor code)
 dist/              prebuilt custom payloads: raw ali_m3510c_fw.bin (154,446 B),
-                   ALIFW01 FIRMWARE.BIN (154,482 B), local simulator zip
+                   ALIFW01 FIRMWARE.BIN (154,482 B)
 downloads/         prebuilt 4 MiB AliSimulator-tested NCRC image (firmware.abs)
 docs/              indexed in docs/README.md (architecture guides, verification/, images/)
 ```
@@ -165,9 +140,10 @@ with clang 22.1.8; `152,190` B with clang 20.1.2 in Phase 4): entry `0x80000200`
 instructions, every jump target in-image, no undefined symbols.
 [`docs/BUILD.md`](docs/BUILD.md) has the exact commands and the measured layout.
 
-**Runs, in the simulator.** Boots to the task loop, draws its banner and menu,
-answers the remote, writes and re-reads its database through the emulated SPI NOR.
-[`docs/SIMULATOR.md`](docs/SIMULATOR.md) explains exactly what that does and does not establish.
+**Runs in AliSimulator.** The packed image boots to the task loop, draws its
+banner and menu, and responds to the NEC remote script. AliSimulator reported a
+flash-controller warning; these results do not validate physical hardware.
+See the [acceptance report](docs/verification/VERIFICATION-PIPELINE-2026-12-05.md).
 
 Working and tested on the host: database, PSI/SI/EIT, demux, DiSEqC framing, NEC
 IR, 64-bit runtime helpers, the formatter, USB backup/upgrade logic, SAT>IP

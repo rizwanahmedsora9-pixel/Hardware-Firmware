@@ -61,8 +61,7 @@
 #endif
 
 /* Boot splash step dwell: long enough on hardware for the logo and each init
- * stage to read clearly (~1.2 s total); the simulator accelerates CP0-count
- * busy-waits automatically (docs/SIMULATOR.md). */
+ * stage to read clearly (~1.2 s total). */
 #define BOOT_STAGE_MS       140u
 #define BOOT_READY_MS       250u
 

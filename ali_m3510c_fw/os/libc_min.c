@@ -150,8 +150,7 @@ int vsnprintf(char *buf, size_t size, const char *fmt, __builtin_va_list ap)
         fmt++;
         int zero = 0, left = 0, width = 0;
         /* Flags, in any order: zero padding and left justification. The left
-         * flag was missing, so "[init] %-14s" printed the format text itself —
-         * the first thing the simulator showed when it ran the image. */
+         * flag was missing, so "[init] %-14s" printed the format text itself. */
         for (;;) {
             if (*fmt == '-') { left = 1; fmt++; }
             else if (*fmt == '0' && !left) { zero = 1; fmt++; }

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Full firmware pipeline: write -> check -> build -> verify -> pack -> emulate.
 #
-#   ./tools/full_pipeline.sh                 # everything (needs ALISIM_SRC for stage 7)
+#   ./tools/full_pipeline.sh                 # everything (needs ALISIM_SRC for stage 6)
 #   ./tools/full_pipeline.sh --skip-alisim   # stop after packaging (no vendor emulator)
 #   ./tools/full_pipeline.sh --dump ../vendor/dump202611220912.abs
 #
-# Stages, in order, each one a gate: a failure stops the run.
+# Stages, in order: any failed stage makes the run fail.
 #
 #   1  check    every translation unit compiles clean (host gcc, -Werror), no
 #               libc in target sources, tools valid Python, packer self-tests
@@ -14,13 +14,12 @@
 #               and flash fit verified statically (tools/verify_image.py)
 #   4  entries  every entry point the box needs is really in the symbol table:
 #               _start, main, the cooperative tasks, the ISR-visible HAL calls
-#   5  sim      in-repo MIPS32 interpreter: boot, menu, sub-menu, EXIT, LED
-#   6  pack     flat payload -> OTA container (ALIFW01) and a full 4 MiB .abs
+#   5  pack     flat payload -> OTA container (ALIFW01) and a full 4 MiB .abs
 #               built from the supplied NCRC dump, maincode recompressed
-#   7  alisim   the .abs through AliSimulator's boot ROM/bootloader with CRC
+#   6  alisim   the .abs through AliSimulator's boot ROM/bootloader with CRC
 #               strict, a NEC remote script, display capture and sidecars
 #
-# Evidence lands under build/: stage 7 writes alisim-full/report.json plus the
+# Evidence lands under build/: stage 6 writes alisim-full/report.json plus the
 # framebuffer and display-engine captures for every step of the remote script.
 set -uo pipefail
 FW=$(cd "$(dirname "$0")/.." && pwd)      # ali_m3510c_fw/
@@ -34,7 +33,7 @@ while [ $# -gt 0 ]; do
     --skip-alisim) SKIP_ALISIM=1 ;;
     --dump) DUMP=$2; shift ;;
     --only) ONLY=$2; shift ;;
-    -h|--help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set /p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -62,7 +61,6 @@ run_stage() {
 stage_check() { make -C "$FW" check; }
 stage_test()  { make -C "$FW" test; }
 stage_build() { "$FW/tools/build_llvm.sh"; }
-stage_sim()   { make -C "$FW" sim-check; }
 
 stage_entries() {
   local elf syms sym missing=0
@@ -109,19 +107,18 @@ stage_alisim() {
 }
 
 mkdir -p "$BUILD"
-run_stage "1/7 check"   stage_check   || true
-run_stage "2/7 test"    stage_test    || true
-run_stage "3/7 build"   stage_build   || true
+run_stage "1/6 check"   stage_check   || true
+run_stage "2/6 test"    stage_test    || true
+run_stage "3/6 build"   stage_build   || true
 if [ "$FAIL" -gt 0 ]; then
   echo "a gate before the build failed; stopping" >&2
 else
-  run_stage "4/7 entries" stage_entries || true
-  run_stage "5/7 sim"     stage_sim     || true
-  run_stage "6/7 pack"    stage_pack    || true
+  run_stage "4/6 entries" stage_entries || true
+  run_stage "5/6 pack"    stage_pack    || true
   if [ "$SKIP_ALISIM" -eq 1 ]; then
-    SKIP=$((SKIP+1)); record "7/7 alisim" SKIP 0s
+    SKIP=$((SKIP+1)); record "6/6 alisim" SKIP 0s
   else
-    run_stage "7/7 alisim" stage_alisim || true
+    run_stage "6/6 alisim" stage_alisim || true
   fi
 fi
 

@@ -11,13 +11,12 @@ Documentation for the custom freestanding C99 MIPS32r2 firmware targeting the
 | [`BRINGUP.md`](BRINGUP.md) | **Read before flashing.** Honest ledger of verified vs assumed hardware register addresses, flash partition mismatch, bench checklist, recovery |
 | [`BUILD.md`](BUILD.md) | LLVM cross-build (`clang` → `ld.lld` → `llvm-objcopy`), exact commands, memory layout, and toolchain defects exposed |
 | [`C3503C-VALIDATED-MAPPING.md`](C3503C-VALIDATED-MAPPING.md) | Summary of validated C3503C/M3510C mappings plus separate record of the user's real-board report |
-| [`SIMULATOR.md`](SIMULATOR.md) | How to run the in-repo JavaScript MIPS32 simulator (`sim/`), what it proves, and what it does **not** prove |
 | [`UPGRADE-FILE.md`](UPGRADE-FILE.md) | Container guide: raw `ali_m3510c_fw.bin` vs `ALIFW01` `FIRMWARE.BIN` vs 4 MiB `.abs`, and why loaders reject raw payloads |
 
 ## Verification reports & captures
 
 - **[`verification/`](verification/README.md)** — Dated point-in-time test and emulator verification reports (`2026-12-05`).
-- **[`images/`](images/)** — All rendered OSD previews (`osd-menu.png`, `osd-banner.png` from `make preview`), in-repo JS simulator frames (`sim-*.png`), and AliSimulator GMA captures (`alisim-*.png`, `firmware-menu-alisimulator.png`).
+- **[`images/`](images/)** — All rendered OSD previews (`osd-menu.png`, `osd-banner.png` from `make preview`) and AliSimulator GMA captures (`alisim-*.png`, `firmware-menu-alisimulator.png`).
 
 ## Related repository documentation
 

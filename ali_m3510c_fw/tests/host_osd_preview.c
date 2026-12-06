@@ -1,5 +1,5 @@
 /* Render the real firmware OSD screens on a PC (`make preview`) so layout and
- * font changes can be reviewed without a box or the MIPS simulator.
+ * font changes can be reviewed without a receiver or emulator.
  *
  * Off-target osd_init() uses the static host framebuffer directly (no KSEG1
  * check), so every screen below runs the exact production drawing code. */
